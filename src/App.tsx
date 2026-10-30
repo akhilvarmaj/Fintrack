@@ -13,6 +13,7 @@ import {
   loadFromStorage,
   saveToStorage,
   initializeFinFlowStorage,
+  wipeAllDataPermanently,
   DEFAULT_SETTINGS,
   KEYS,
 } from './utils/storage';
@@ -30,16 +31,26 @@ import { getMonthlyDueStatus } from './utils/formatters';
 import { WifiOff } from 'lucide-react';
 
 export default function App() {
-  // Initialize storage if first launch
+  // Initialize storage once with clean-slate guarantee
   useEffect(() => {
     initializeFinFlowStorage();
   }, []);
 
-  // Application Data States
+  // Settings
   const [settings, setSettings] = useState<AppSettings>(() =>
     loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS)
   );
 
+  // Sync Theme with DOM documentElement
+  useEffect(() => {
+    if (settings.theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [settings.theme]);
+
+  // Data states
   const [transactions, setTransactions] = useState<Transaction[]>(() =>
     loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, [])
   );
@@ -93,7 +104,7 @@ export default function App() {
     };
   }, []);
 
-  // Reload data from local storage (e.g. after backup restore or demo reset)
+  // Reload data from local storage (after backup restore or wipe)
   const reloadAllData = useCallback(() => {
     setTransactions(loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, []));
     setRecurring(loadFromStorage<RecurringItem[]>(KEYS.RECURRING, []));
@@ -103,7 +114,6 @@ export default function App() {
     setSettings(loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS));
   }, []);
 
-  // Sync state mutations to storage
   const updateTransactions = (next: Transaction[]) => {
     setTransactions(next);
     saveToStorage(KEYS.TRANSACTIONS, next);
@@ -135,6 +145,11 @@ export default function App() {
       saveToStorage(KEYS.SETTINGS, next);
       return next;
     });
+  };
+
+  const handleToggleTheme = () => {
+    const nextTheme = settings.theme === 'light' ? 'dark' : 'light';
+    handleUpdateSettings({ theme: nextTheme });
   };
 
   // 1. Transaction Handlers
@@ -186,20 +201,18 @@ export default function App() {
   const handleMarkRecurringPaid = (item: RecurringItem) => {
     const today = new Date().toISOString().split('T')[0];
 
-    // 1. Update recurring item's lastPaidDate
     updateRecurring(
       recurring.map((r) => (r.id === item.id ? { ...r, lastPaidDate: today } : r))
     );
 
-    // 2. Automatically log an Expense transaction!
     const newTx: Transaction = {
       id: `tx-rec-${Date.now()}`,
       type: 'expense',
       category: item.category as any,
-      title: `${item.title} (Monthly Bill Paid)`,
+      title: `${item.title} (Bill Paid)`,
       amount: item.amount,
       date: today,
-      notes: `Automated payment log for ${item.title}. Biller: ${item.billingEntity || 'Service'}`,
+      notes: `Payment for ${item.title}`,
       recurringId: item.id,
       createdAt: new Date().toISOString(),
     };
@@ -238,7 +251,6 @@ export default function App() {
 
     const isCleared = newRemaining === 0;
 
-    // Update loan record
     updateLoans(
       loans.map((l) =>
         l.id === loanId
@@ -252,7 +264,6 @@ export default function App() {
       )
     );
 
-    // Automatically record Income transaction!
     const txCategory =
       repayment.type === 'interest' ? 'loan_interest' : 'loan_principal';
     const newTx: Transaction = {
@@ -262,7 +273,7 @@ export default function App() {
       title: `${repayment.type === 'interest' ? 'Interest' : 'Principal'} from ${loan.borrowerName}`,
       amount: repayment.amount,
       date: repayment.date,
-      notes: repayment.notes || `Repayment on loan principal of ${loan.borrowerName}`,
+      notes: repayment.notes || `Repayment on loan of ${loan.borrowerName}`,
       loanId: loan.id,
       createdAt: new Date().toISOString(),
     };
@@ -278,12 +289,11 @@ export default function App() {
     };
     updateDividends([newDiv, ...dividends]);
 
-    // Automatically log Income transaction for dividend!
     const newTx: Transaction = {
       id: `tx-div-${Date.now()}`,
       type: 'income',
       category: 'dividend',
-      title: `${div.businessName} Dividend Payout`,
+      title: `${div.businessName} Dividend`,
       amount: div.dividendAmount,
       date: div.payoutDate,
       notes: div.notes || `Dividend payout from ${div.businessName}`,
@@ -319,7 +329,6 @@ export default function App() {
     updateNotes(notes.filter((n) => n.id !== id));
   };
 
-  // Urgent pending dues count for bottom tab badge
   const urgentDueCount = useMemo(() => {
     return recurring.filter((item) => {
       if (item.status !== 'active') return false;
@@ -329,7 +338,7 @@ export default function App() {
   }, [recurring]);
 
   return (
-    <div className="min-h-screen bg-[#090D16] text-slate-100 flex flex-col font-sans selection:bg-emerald-500/30 selection:text-emerald-300">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-emerald-500/30 selection:text-emerald-700 dark:selection:text-emerald-300 transition-colors">
       {/* 4-Digit Quick PIN Security Guard */}
       {isLocked && settings.isPinEnabled && (
         <PINLockScreen
@@ -342,21 +351,23 @@ export default function App() {
         />
       )}
 
-      {/* Top Application Bar */}
+      {/* Top Bar */}
       <TopBar
         currentCurrency={settings.currency}
         onCurrencyChange={(curr: CurrencyCode) => handleUpdateSettings({ currency: curr })}
         isPrivacyMode={settings.isPrivacyMode}
         onTogglePrivacy={() => handleUpdateSettings({ isPrivacyMode: !settings.isPrivacyMode })}
+        currentTheme={settings.theme}
+        onToggleTheme={handleToggleTheme}
         onLockApp={() => setIsLocked(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       {/* Offline Toast Banner */}
       {!isOnline && (
-        <div className="bg-amber-500 text-slate-950 px-4 py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md">
-          <WifiOff className="w-3.5 h-3.5" />
-          <span>Offline Mode active — All your data is cached locally on this device.</span>
+        <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-md">
+          <WifiOff className="w-4 h-4" />
+          <span>Offline Mode active — All your data is saved locally on this device.</span>
         </div>
       )}
 
@@ -373,6 +384,11 @@ export default function App() {
             onEditTransaction={handleEditTransaction}
             onDeleteTransaction={handleDeleteTransaction}
             onNavigateToTab={(tab) => setActiveTab(tab)}
+            onOpenQuickAdd={() => {
+              setEditingTransaction(null);
+              setQuickAddInitialDate(undefined);
+              setIsQuickAddOpen(true);
+            }}
           />
         )}
 

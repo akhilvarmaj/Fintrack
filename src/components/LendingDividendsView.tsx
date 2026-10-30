@@ -5,12 +5,8 @@ import {
   Plus,
   Calendar,
   CheckCircle2,
-  Clock,
-  AlertTriangle,
   History,
   Phone,
-  DollarSign,
-  Briefcase,
   X,
   Edit2,
   Trash2,
@@ -78,7 +74,6 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   const [dividendNotes, setDividendNotes] = useState('');
   const [dividendError, setDividendError] = useState('');
 
-  // Loan Modal Handlers
   const openNewLoanModal = () => {
     setEditingLoan(null);
     setBorrowerName('');
@@ -150,11 +145,9 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     setIsLoanModalOpen(false);
   };
 
-  // Open Repayment Modal
   const openRepaymentModal = (loan: LoanRecord) => {
     setSelectedLoanForRepayment(loan);
     setRepaymentType('interest');
-    // Calculate standard monthly interest
     const monthlyInterest = (loan.remainingPrincipal * loan.interestRatePercent) / 100;
     setRepaymentAmount(String(monthlyInterest));
     setRepaymentDate(new Date().toISOString().split('T')[0]);
@@ -179,14 +172,13 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
       confetti({
         particleCount: 40,
         spread: 60,
-        colors: ['#06B6D4', '#10B981', '#8B5CF6'],
+        colors: ['#0284C7', '#059669', '#7C3AED'],
       });
     } catch {}
 
     setIsRepaymentModalOpen(false);
   };
 
-  // Dividend Handlers
   const handleDividendSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const invested = parseFloat(investedCapital);
@@ -212,13 +204,12 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     });
 
     try {
-      confetti({ particleCount: 45, spread: 55, colors: ['#06B6D4', '#10B981'] });
+      confetti({ particleCount: 45, spread: 55, colors: ['#0284C7', '#059669'] });
     } catch {}
 
     setIsDividendModalOpen(false);
   };
 
-  // Summaries
   const totalPrincipalOut = loans.reduce((sum, l) => sum + l.remainingPrincipal, 0);
   const totalMonthlyInterestExpected = loans.reduce((sum, l) => {
     if (l.status !== 'active') return sum;
@@ -230,46 +221,46 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   return (
     <div className="space-y-4 pb-24 animate-fadeIn">
       {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900/90 rounded-2xl border border-white/[0.06]">
+      <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700/60">
         <button
           onClick={() => setActiveSubTab('loans')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
             activeSubTab === 'loans'
-              ? 'btn-3d btn-3d-violet text-white'
-              : 'text-slate-400 hover:text-white'
+              ? 'btn-3d btn-3d-violet'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
           <HandCoins className="w-4 h-4" />
-          <span>Peer Lending & Interest ({loans.length})</span>
+          <span>Peer Lending ({loans.length})</span>
         </button>
         <button
           onClick={() => setActiveSubTab('dividends')}
-          className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
             activeSubTab === 'dividends'
-              ? 'btn-3d btn-3d-cyan text-slate-950 font-black'
-              : 'text-slate-400 hover:text-white'
+              ? 'btn-3d btn-3d-cyan'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
           <TrendingUp className="w-4 h-4" />
-          <span>Business Dividends ({dividends.length})</span>
+          <span>Dividends ({dividends.length})</span>
         </button>
       </div>
 
       {activeSubTab === 'loans' ? (
         <div className="space-y-4">
           {/* Lending Overview Card */}
-          <div className="obsidian-card rounded-3xl p-5 border border-white/[0.08] relative overflow-hidden">
+          <div className="app-card rounded-3xl p-6 relative overflow-hidden">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Total Principal Lent
                 </span>
-                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-white mt-1">
+                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-slate-900 dark:text-white mt-1">
                   {isPrivacyMode ? '••••••' : formatCurrency(totalPrincipalOut, currency)}
                 </div>
-                <div className="text-[11px] text-violet-400 font-semibold mt-1 flex items-center gap-1">
-                  <span>Expected Monthly Interest:</span>
-                  <span className="font-mono text-white">
+                <div className="text-xs sm:text-sm text-violet-600 dark:text-violet-400 font-semibold mt-1 flex items-center gap-1">
+                  <span>Monthly Interest Expected:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
                     {isPrivacyMode
                       ? '••••'
                       : formatCurrency(totalMonthlyInterestExpected, currency)}
@@ -278,7 +269,7 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
               </div>
               <button
                 onClick={openNewLoanModal}
-                className="btn-3d btn-3d-violet px-3.5 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center gap-1.5 shrink-0"
+                className="btn-3d btn-3d-violet px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>New Loan</span>
@@ -288,136 +279,159 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
 
           {/* Loans List */}
           <div className="space-y-3">
-            {loans.map((loan) => {
-              const currentMonthPrefix = `${new Date().getFullYear()}-${String(
-                new Date().getMonth() + 1
-              ).padStart(2, '0')}`;
-              const hasPaidCurrentMonth = loan.repaymentHistory.some(
-                (r) => r.type === 'interest' && r.date.startsWith(currentMonthPrefix)
-              );
-              const due = getMonthlyDueStatus(
-                loan.monthlyInterestDueDay,
-                hasPaidCurrentMonth ? `${currentMonthPrefix}-01` : undefined
-              );
-              const monthlyInterest = (loan.remainingPrincipal * loan.interestRatePercent) / 100;
-
-              return (
-                <div
-                  key={loan.id}
-                  className="obsidian-card p-4 rounded-2xl border border-white/[0.06] hover:border-violet-500/30 transition space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-violet-500/20 text-violet-400 flex items-center justify-center shrink-0">
-                        <HandCoins className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-white flex items-center gap-2">
-                          <span>{loan.borrowerName}</span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-violet-500/10 text-violet-300 border border-violet-500/20">
-                            {loan.interestRatePercent}% / mo
-                          </span>
-                        </h4>
-                        {loan.phone && (
-                          <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            <span>{loan.phone}</span>
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-xs font-bold font-mono text-white block">
-                        {isPrivacyMode
-                          ? '••••'
-                          : formatCurrency(loan.remainingPrincipal, currency)}
-                      </span>
-                      <span className="text-[10px] text-slate-400">Principal</span>
-                    </div>
-                  </div>
-
-                  {/* Monthly Interest Schedule Strip */}
-                  <div className="p-2.5 rounded-xl bg-slate-900/60 border border-white/[0.04] flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      <span className="text-[11px] text-slate-300">
-                        Interest Due: {loan.monthlyInterestDueDay}th of month
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-emerald-400">
-                        +{formatCurrency(monthlyInterest, currency)}
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          hasPaidCurrentMonth
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : due.status === 'overdue'
-                            ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                            : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                        }`}
-                      >
-                        {hasPaidCurrentMonth
-                          ? 'Paid this month'
-                          : due.status === 'overdue'
-                          ? `Overdue by ${due.daysDiff}d`
-                          : `Due in ${due.daysDiff}d`}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      onClick={() => setViewHistoryLoan(loan)}
-                      className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1 transition"
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>{loan.repaymentHistory.length} Repayments Logged</span>
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => openRepaymentModal(loan)}
-                        className="btn-3d btn-3d-cyan px-3 py-1.5 rounded-xl text-xs font-bold text-slate-950 flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Log Repayment</span>
-                      </button>
-                      <button
-                        onClick={() => openEditLoanModal(loan)}
-                        className="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg hover:bg-white/[0.05]"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onDeleteLoan(loan.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-white/[0.05]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+            {loans.length === 0 ? (
+              <div className="app-card p-10 rounded-3xl text-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-violet-50 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center mx-auto">
+                  <HandCoins className="w-7 h-7" />
                 </div>
-              );
-            })}
+                <div>
+                  <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                    No Active Loans Logged
+                  </h4>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                    Track money lent to friends, relatives, or businesses, interest payment dates, and
+                    repayment logs.
+                  </p>
+                </div>
+                <button
+                  onClick={openNewLoanModal}
+                  className="btn-3d btn-3d-violet px-5 py-3 rounded-2xl text-sm font-bold inline-flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Record First Loan</span>
+                </button>
+              </div>
+            ) : (
+              loans.map((loan) => {
+                const currentMonthPrefix = `${new Date().getFullYear()}-${String(
+                  new Date().getMonth() + 1
+                ).padStart(2, '0')}`;
+                const hasPaidCurrentMonth = loan.repaymentHistory.some(
+                  (r) => r.type === 'interest' && r.date.startsWith(currentMonthPrefix)
+                );
+                const due = getMonthlyDueStatus(
+                  loan.monthlyInterestDueDay,
+                  hasPaidCurrentMonth ? `${currentMonthPrefix}-01` : undefined
+                );
+                const monthlyInterest = (loan.remainingPrincipal * loan.interestRatePercent) / 100;
+
+                return (
+                  <div
+                    key={loan.id}
+                    className="app-card p-5 rounded-2xl space-y-3.5 transition"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-2xl bg-violet-100 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400 flex items-center justify-center shrink-0">
+                          <HandCoins className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                            <span>{loan.borrowerName}</span>
+                            <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300 border border-violet-200 dark:border-violet-500/20">
+                              {loan.interestRatePercent}% / mo
+                            </span>
+                          </h4>
+                          {loan.phone && (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                              <Phone className="w-3.5 h-3.5" />
+                              <span>{loan.phone}</span>
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-sm sm:text-base font-bold font-mono text-slate-900 dark:text-white block">
+                          {isPrivacyMode
+                            ? '••••'
+                            : formatCurrency(loan.remainingPrincipal, currency)}
+                        </span>
+                        <span className="text-xs text-slate-500">Principal</span>
+                      </div>
+                    </div>
+
+                    {/* Monthly Interest Schedule Strip */}
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-xs sm:text-sm">
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-slate-500" />
+                        <span className="text-slate-700 dark:text-slate-300 font-medium">
+                          Interest Due: {loan.monthlyInterestDueDay}th of month
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          +{formatCurrency(monthlyInterest, currency)}
+                        </span>
+                        <span
+                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                            hasPaidCurrentMonth
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200'
+                              : due.status === 'overdue'
+                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200'
+                              : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200'
+                          }`}
+                        >
+                          {hasPaidCurrentMonth
+                            ? 'Paid this month'
+                            : due.status === 'overdue'
+                            ? `Overdue by ${due.daysDiff}d`
+                            : `Due in ${due.daysDiff}d`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <button
+                        onClick={() => setViewHistoryLoan(loan)}
+                        className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 font-medium transition"
+                      >
+                        <History className="w-4 h-4" />
+                        <span>{loan.repaymentHistory.length} Repayments Logged</span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => openRepaymentModal(loan)}
+                          className="btn-3d btn-3d-cyan px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Log Repayment</span>
+                        </button>
+                        <button
+                          onClick={() => openEditLoanModal(loan)}
+                          className="p-2 text-slate-400 hover:text-cyan-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => onDeleteLoan(loan.id)}
+                          className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       ) : (
         /* Dividends Sub-tab */
         <div className="space-y-4">
-          <div className="obsidian-card rounded-3xl p-5 border border-white/[0.08] relative overflow-hidden">
+          <div className="app-card rounded-3xl p-6 relative overflow-hidden">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Total Business Dividends
                 </span>
-                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-cyan-400 mt-1">
+                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-cyan-600 dark:text-cyan-400 mt-1">
                   {isPrivacyMode ? '••••••' : formatCurrency(totalDividendsEarned, currency)}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
                   {dividends.length} payouts logged across your equity partnerships
                 </p>
               </div>
@@ -431,7 +445,7 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                   setDividendError('');
                   setIsDividendModalOpen(true);
                 }}
-                className="btn-3d btn-3d-cyan px-3.5 py-2.5 rounded-2xl text-xs font-bold text-slate-950 flex items-center gap-1.5 shrink-0"
+                className="btn-3d btn-3d-cyan px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>Log Dividend</span>
@@ -439,88 +453,122 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            {dividends.map((div) => (
-              <div
-                key={div.id}
-                className="obsidian-card p-4 rounded-2xl border border-white/[0.06] flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0">
-                    <TrendingUp className="w-5 h-5" />
-                  </div>
-                  <div className="truncate">
-                    <h4 className="text-xs font-bold text-white truncate">{div.businessName}</h4>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
-                      <span>{formatFriendlyDate(div.payoutDate)}</span>
-                      {div.yieldPercent && (
-                        <>
-                          <span>·</span>
-                          <span className="text-cyan-400 font-mono font-medium">
-                            Yield: {div.yieldPercent}%
-                          </span>
-                        </>
-                      )}
+          <div className="space-y-3">
+            {dividends.length === 0 ? (
+              <div className="app-card p-10 rounded-3xl text-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center mx-auto">
+                  <TrendingUp className="w-7 h-7" />
+                </div>
+                <div>
+                  <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                    No Business Dividends Yet
+                  </h4>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                    Track variable profit distributions and calculate monthly yield % from your equity
+                    investments.
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setBusinessName('');
+                    setInvestedCapital('');
+                    setDividendAmount('');
+                    setDividendPayoutDate(new Date().toISOString().split('T')[0]);
+                    setDividendNotes('');
+                    setDividendError('');
+                    setIsDividendModalOpen(true);
+                  }}
+                  className="btn-3d btn-3d-cyan px-5 py-3 rounded-2xl text-sm font-bold inline-flex items-center gap-2"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Log First Dividend</span>
+                </button>
+              </div>
+            ) : (
+              dividends.map((div) => (
+                <div
+                  key={div.id}
+                  className="app-card p-4 sm:p-5 rounded-2xl flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-2xl bg-cyan-100 text-cyan-600 dark:bg-cyan-500/20 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-6 h-6" />
+                    </div>
+                    <div className="truncate">
+                      <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                        {div.businessName}
+                      </h4>
+                      <div className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
+                        <span>{formatFriendlyDate(div.payoutDate)}</span>
+                        {div.yieldPercent && (
+                          <>
+                            <span>·</span>
+                            <span className="text-cyan-600 dark:text-cyan-400 font-mono font-semibold">
+                              Yield: {div.yieldPercent}%
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-mono font-bold text-cyan-400">
-                    +{isPrivacyMode ? '••••' : formatCurrency(div.dividendAmount, currency)}
-                  </span>
-                  <button
-                    onClick={() => onDeleteDividend(div.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-white/[0.05]"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-sm sm:text-base font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                      +{isPrivacyMode ? '••••' : formatCurrency(div.dividendAmount, currency)}
+                    </span>
+                    <button
+                      onClick={() => onDeleteDividend(div.id)}
+                      className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
 
       {/* Repayment History View Modal */}
       {viewHistoryLoan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-md obsidian-card rounded-3xl p-5 border border-slate-700 shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-md app-card rounded-3xl p-6 shadow-2xl flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Repayment Audit: {viewHistoryLoan.borrowerName}
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-xs text-slate-500">
                   Principal: {formatCurrency(viewHistoryLoan.principalAmount, currency)}
                 </p>
               </div>
               <button
                 onClick={() => setViewHistoryLoan(null)}
-                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="py-3 overflow-y-auto no-scrollbar space-y-2 flex-1">
+            <div className="py-4 overflow-y-auto no-scrollbar space-y-2 flex-1">
               {viewHistoryLoan.repaymentHistory.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">
+                <p className="text-sm text-slate-500 text-center py-8">
                   No repayments recorded yet for this loan.
                 </p>
               ) : (
                 viewHistoryLoan.repaymentHistory.map((rep) => (
                   <div
                     key={rep.id}
-                    className="p-3 rounded-xl bg-slate-900/60 border border-white/[0.04] flex items-center justify-between"
+                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-white capitalize">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white capitalize">
                         {rep.type} Payment
                       </div>
-                      <div className="text-[10px] text-slate-400">{rep.date} · {rep.notes || 'No note'}</div>
+                      <div className="text-xs text-slate-500">{rep.date} · {rep.notes || 'No note'}</div>
                     </div>
-                    <div className="text-xs font-mono font-bold text-emerald-400">
+                    <div className="text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       +{formatCurrency(rep.amount, currency)}
                     </div>
                   </div>
@@ -533,29 +581,29 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
 
       {/* Log Repayment Modal */}
       {isRepaymentModalOpen && selectedLoanForRepayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm obsidian-card rounded-3xl p-5 border border-slate-700 shadow-2xl animate-slideUp">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <h3 className="text-sm font-bold text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Log Repayment: {selectedLoanForRepayment.borrowerName}
               </h3>
               <button
                 onClick={() => setIsRepaymentModalOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleRepaymentSubmit} className="pt-4 space-y-3.5">
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900 rounded-xl border border-white/[0.06]">
+            <form onSubmit={handleRepaymentSubmit} className="pt-4 space-y-4">
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setRepaymentType('interest')}
-                  className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
                     repaymentType === 'interest'
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-slate-700 text-cyan-600 dark:text-cyan-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Monthly Interest
@@ -563,10 +611,10 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setRepaymentType('principal')}
-                  className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                  className={`py-2 rounded-lg text-xs font-bold transition ${
                     repaymentType === 'principal'
-                      ? 'bg-violet-500/20 text-violet-300 border border-violet-500/30'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-slate-700 text-violet-600 dark:text-violet-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   Principal Refund
@@ -574,45 +622,51 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Amount</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Amount
+                </label>
                 <input
                   type="number"
                   step="any"
                   value={repaymentAmount}
                   onChange={(e) => setRepaymentAmount(e.target.value)}
-                  className="w-full h-11 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                  className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Payment Date</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Payment Date
+                </label>
                 <input
                   type="date"
                   value={repaymentDate}
                   onChange={(e) => setRepaymentDate(e.target.value)}
-                  className="w-full h-11 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                  className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Note (Optional)</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Note (Optional)
+                </label>
                 <input
                   type="text"
                   value={repaymentNotes}
                   onChange={(e) => setRepaymentNotes(e.target.value)}
-                  placeholder="e.g. Received via Bank Transfer"
-                  className="w-full h-11 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none"
+                  placeholder="e.g. Received via NEFT / UPI"
+                  className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
 
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="btn-3d btn-3d-cyan w-full py-3 rounded-xl text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5"
+                  className="btn-3d btn-3d-cyan w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                  <span>Confirm Payment Log</span>
+                  <span>Confirm Repayment Log</span>
                 </button>
               </div>
             </form>
@@ -622,29 +676,29 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
 
       {/* Add / Edit Loan Modal */}
       {isLoanModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm obsidian-card rounded-3xl p-5 border border-slate-700 shadow-2xl animate-slideUp">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <h3 className="text-sm font-bold text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 {editingLoan ? 'Edit Loan Record' : 'Record New Loan Given'}
               </h3>
               <button
                 onClick={() => setIsLoanModalOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleLoanSubmit} className="pt-3 space-y-3">
+            <form onSubmit={handleLoanSubmit} className="pt-4 space-y-3.5">
               {loanError && (
-                <div className="p-2 text-xs text-rose-400 bg-rose-500/10 rounded-lg border border-rose-500/20">
+                <div className="p-2.5 text-xs sm:text-sm text-rose-600 bg-rose-50 rounded-xl border border-rose-200">
                   {loanError}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Borrower Name / Entity
                 </label>
                 <input
@@ -652,14 +706,14 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                   value={borrowerName}
                   onChange={(e) => setBorrowerName(e.target.value)}
                   placeholder="e.g. Vikram Malhotra, Apex Traders"
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none"
+                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Principal Amount
                   </label>
                   <input
@@ -668,13 +722,13 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     value={principalAmount}
                     onChange={(e) => setPrincipalAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Monthly Interest %
                   </label>
                   <input
@@ -683,16 +737,16 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     value={interestRatePercent}
                     onChange={(e) => setInterestRatePercent(e.target.value)}
                     placeholder="2.0"
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                     required
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Interest Due Day (1-31)
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Interest Due Day
                   </label>
                   <input
                     type="number"
@@ -700,39 +754,41 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     max="31"
                     value={monthlyInterestDueDay}
                     onChange={(e) => setMonthlyInterestDueDay(Number(e.target.value))}
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
-                    Contact Phone (Optional)
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Phone (Optional)
                   </label>
                   <input
                     type="text"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98..."
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Notes / Terms</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Notes / Terms
+                </label>
                 <textarea
                   value={loanNotes}
                   onChange={(e) => setLoanNotes(e.target.value)}
                   rows={2}
-                  placeholder="e.g. Promissory note, collateral, or repayment condition"
-                  className="w-full p-2.5 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none resize-none"
+                  placeholder="e.g. Promissory note signed, bank transfer condition"
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none resize-none"
                 />
               </div>
 
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="btn-3d btn-3d-violet w-full py-3 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                  className="btn-3d btn-3d-violet w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                   <span>{editingLoan ? 'Update Loan' : 'Record Loan'}</span>
@@ -745,42 +801,44 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
 
       {/* Add Dividend Modal */}
       {isDividendModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm obsidian-card rounded-3xl p-5 border border-slate-700 shadow-2xl animate-slideUp">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <h3 className="text-sm font-bold text-white">Log Business Dividend Payout</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Log Business Dividend
+              </h3>
               <button
                 onClick={() => setIsDividendModalOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleDividendSubmit} className="pt-3 space-y-3">
+            <form onSubmit={handleDividendSubmit} className="pt-4 space-y-3.5">
               {dividendError && (
-                <div className="p-2 text-xs text-rose-400 bg-rose-500/10 rounded-lg border border-rose-500/20">
+                <div className="p-2.5 text-xs sm:text-sm text-rose-600 bg-rose-50 rounded-xl border border-rose-200">
                   {dividendError}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Business / Franchise / Co. Name
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Business / Franchise Name
                 </label>
                 <input
                   type="text"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="e.g. The Urban Roast Cafe, FleetGo"
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none"
+                  placeholder="e.g. The Urban Roast Cafe, Logistics Co"
+                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
                   required
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Dividend Amount
                   </label>
                   <input
@@ -789,13 +847,13 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     value={dividendAmount}
                     onChange={(e) => setDividendAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-400 mb-1">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     Invested Capital (For Yield %)
                   </label>
                   <input
@@ -804,36 +862,40 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     value={investedCapital}
                     onChange={(e) => setInvestedCapital(e.target.value)}
                     placeholder="e.g. 500000"
-                    className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                    className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Payout Date</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Payout Date
+                </label>
                 <input
                   type="date"
                   value={dividendPayoutDate}
                   onChange={(e) => setDividendPayoutDate(e.target.value)}
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs font-mono text-white focus:outline-none"
+                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">Notes (Optional)</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Notes (Optional)
+                </label>
                 <input
                   type="text"
                   value={dividendNotes}
                   onChange={(e) => setDividendNotes(e.target.value)}
                   placeholder="e.g. Q3 Profit sharing distribution"
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.09] rounded-xl text-xs text-white focus:outline-none"
+                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
 
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="btn-3d btn-3d-cyan w-full py-3 rounded-xl text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5"
+                  className="btn-3d btn-3d-cyan w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                   <span>Save Dividend Record</span>

@@ -1,9 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   TrendingUp,
-  TrendingDown,
   AlertTriangle,
-  Clock,
   CheckCircle2,
   Calendar,
   Trash2,
@@ -16,7 +14,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   HandCoins,
-  ShieldCheck,
+  Plus,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -38,6 +36,7 @@ interface DashboardViewProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onNavigateToTab: (tab: 'bills' | 'loans' | 'calendar') => void;
+  onOpenQuickAdd: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -50,6 +49,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onEditTransaction,
   onDeleteTransaction,
   onNavigateToTab,
+  onOpenQuickAdd,
 }) => {
   // Current month calculations
   const { totalIncome, totalExpense, netBalance, urgentDues } = useMemo(() => {
@@ -62,7 +62,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let expense = 0;
 
     transactions.forEach((tx) => {
-      // Month to date
       if (tx.date.startsWith(currentMonthPrefix)) {
         if (tx.type === 'income') income += tx.amount;
         if (tx.type === 'expense') expense += tx.amount;
@@ -98,7 +97,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     // Check urgent peer loan interest due
     loans.forEach((loan) => {
       if (loan.status === 'active') {
-        // Find if paid in current month
         const hasPaidThisMonth = loan.repaymentHistory.some(
           (r) => r.type === 'interest' && r.date.startsWith(currentMonthPrefix)
         );
@@ -124,7 +122,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     });
 
-    // Sort urgent by urgency
     urgent.sort((a, b) => {
       if (a.dueStatus.status === 'overdue' && b.dueStatus.status !== 'overdue') return -1;
       if (b.dueStatus.status === 'overdue' && a.dueStatus.status !== 'overdue') return 1;
@@ -139,106 +136,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [transactions, recurring, loans]);
 
-  // Trigger celebration on bill paid
   const handlePayClick = (item: RecurringItem) => {
     try {
       confetti({
         particleCount: 50,
         spread: 60,
-        origin: { y: 0.7 },
-        colors: ['#10B981', '#06B6D4', '#F59E0B'],
+        colors: ['#059669', '#0284C7', '#D97706'],
       });
-    } catch {
-      // ignore
-    }
+    } catch {}
     onMarkRecurringPaid(item);
   };
 
-  // Category Icon helper
   const getCategoryIcon = (category: TransactionCategory) => {
     switch (category) {
       case 'salary':
-        return <Briefcase className="w-4 h-4 text-emerald-400" />;
+        return <Briefcase className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
       case 'dividend':
-        return <TrendingUp className="w-4 h-4 text-cyan-400" />;
+        return <TrendingUp className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />;
       case 'loan_interest':
       case 'loan_principal':
-        return <HandCoins className="w-4 h-4 text-violet-400" />;
+        return <HandCoins className="w-5 h-5 text-violet-600 dark:text-violet-400" />;
       case 'rent':
-        return <Home className="w-4 h-4 text-amber-400" />;
+        return <Home className="w-5 h-5 text-amber-600 dark:text-amber-400" />;
       case 'utility':
-        return <Zap className="w-4 h-4 text-amber-300" />;
+        return <Zap className="w-5 h-5 text-amber-500 dark:text-amber-300" />;
       case 'subscription':
-        return <Tv className="w-4 h-4 text-rose-400" />;
+        return <Tv className="w-5 h-5 text-rose-500 dark:text-rose-400" />;
       default:
-        return <DollarSign className="w-4 h-4 text-slate-400" />;
+        return <DollarSign className="w-5 h-5 text-slate-500" />;
     }
   };
 
-  // Sort recent transactions
   const recentTransactions = useMemo(() => {
     return [...transactions]
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 10);
+      .slice(0, 15);
   }, [transactions]);
 
   return (
-    <div className="space-y-5 pb-24 animate-fadeIn">
+    <div className="space-y-6 pb-24 animate-fadeIn">
       {/* Hero Financial Health Card */}
-      <div className="obsidian-card obsidian-card-glow rounded-3xl p-6 relative overflow-hidden shadow-2xl">
-        {/* Glow backdrop */}
-        <div className="absolute top-0 right-0 w-44 h-44 bg-gradient-to-br from-emerald-500/15 to-cyan-500/15 rounded-full blur-2xl pointer-events-none" />
-
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+      <div className="app-card rounded-3xl p-6 sm:p-7 relative overflow-hidden shadow-md">
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Net Monthly Cashflow
           </span>
-          <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
             {new Date().toLocaleString('default', { month: 'short', year: 'numeric' })}
           </span>
         </div>
 
         {/* Big Net Balance */}
         <div className="my-3">
-          <div className="text-3xl sm:text-4xl font-extrabold font-mono text-white tracking-tight flex items-baseline gap-1">
+          <div className="text-3xl sm:text-5xl font-extrabold font-mono text-slate-900 dark:text-white tracking-tight flex items-baseline gap-1">
             {isPrivacyMode ? (
-              <span className="text-slate-500 tracking-widest text-2xl">••••••••</span>
+              <span className="text-slate-400 tracking-widest text-3xl">••••••••</span>
             ) : (
               formatCurrency(netBalance, currency, { notation: 'indian' })
             )}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1.5">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-2 flex items-center gap-2">
             <span
-              className={`w-2 h-2 rounded-full ${
-                netBalance >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
+              className={`w-2.5 h-2.5 rounded-full ${
+                netBalance >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
               }`}
             />
             {netBalance >= 0
-              ? 'Surplus balance available for reinvestment & savings'
+              ? 'Positive surplus for this month'
               : 'Deficit recorded for this month'}
           </p>
         </div>
 
         {/* Inflow vs Outflow Mini Pillars */}
-        <div className="grid grid-cols-2 gap-3 pt-3 border-t border-white/[0.08] mt-4">
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.04]">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1">
-              <ArrowDownRight className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="grid grid-cols-2 gap-3.5 pt-4 border-t border-slate-200 dark:border-slate-800 mt-4">
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <ArrowDownRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>Total Inflow</span>
             </div>
-            <div className="text-base sm:text-lg font-bold font-mono text-emerald-400">
+            <div className="text-lg sm:text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
               {isPrivacyMode
                 ? '••••••'
                 : formatCurrency(totalIncome, currency, { compact: true })}
             </div>
           </div>
 
-          <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.04]">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 mb-1">
-              <ArrowUpRight className="w-3.5 h-3.5 text-rose-400" />
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />
               <span>Total Outflow</span>
             </div>
-            <div className="text-base sm:text-lg font-bold font-mono text-rose-400">
+            <div className="text-lg sm:text-2xl font-bold font-mono text-rose-600 dark:text-rose-400">
               {isPrivacyMode
                 ? '••••••'
                 : formatCurrency(totalExpense, currency, { compact: true })}
@@ -247,23 +235,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Urgent Reminders / Automated Payment Alerts Section */}
+      {/* Urgent Reminders / Automated Payment Alerts */}
       {urgentDues.length > 0 && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-amber-400" />
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
               Action Required ({urgentDues.length} Pending)
             </h3>
             <button
               onClick={() => onNavigateToTab('bills')}
-              className="text-[11px] text-slate-400 hover:text-white transition"
+              className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
             >
               View all bills
             </button>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {urgentDues.map((dueItem) => {
               const isOverdue = dueItem.dueStatus.status === 'overdue';
               const isToday = dueItem.dueStatus.status === 'due_today';
@@ -271,36 +259,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               return (
                 <div
                   key={dueItem.id}
-                  className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                  className={`app-card p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
                     isOverdue
-                      ? 'bg-rose-950/30 border-rose-500/30'
+                      ? 'border-rose-400/50 bg-rose-50/70 dark:bg-rose-950/20'
                       : isToday
-                      ? 'bg-amber-950/30 border-amber-500/30'
-                      : 'bg-slate-900/80 border-slate-800'
+                      ? 'border-amber-400/50 bg-amber-50/70 dark:bg-amber-950/20'
+                      : ''
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
                         isOverdue
-                          ? 'bg-rose-500/20 text-rose-400'
+                          ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
                           : isToday
-                          ? 'bg-amber-500/20 text-amber-400'
-                          : 'bg-cyan-500/20 text-cyan-400'
+                          ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                          : 'bg-cyan-100 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400'
                       }`}
                     >
                       {dueItem.type === 'loan_interest' ? (
-                        <HandCoins className="w-5 h-5" />
+                        <HandCoins className="w-6 h-6" />
                       ) : (
-                        <Zap className="w-5 h-5" />
+                        <Zap className="w-6 h-6" />
                       )}
                     </div>
                     <div className="truncate">
-                      <div className="text-xs font-bold text-white truncate">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
                         {dueItem.title}
                       </div>
-                      <div className="text-[11px] font-mono text-slate-400 flex items-center gap-2 mt-0.5">
-                        <span className="font-bold text-white">
+                      <div className="text-xs font-mono text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
+                        <span className="font-bold text-slate-900 dark:text-white">
                           {isPrivacyMode
                             ? '••••'
                             : formatCurrency(dueItem.amount, currency)}
@@ -309,10 +297,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <span
                           className={`font-semibold ${
                             isOverdue
-                              ? 'text-rose-400'
+                              ? 'text-rose-600 dark:text-rose-400'
                               : isToday
-                              ? 'text-amber-400'
-                              : 'text-slate-400'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           {isOverdue
@@ -328,15 +316,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {dueItem.type === 'recurring' ? (
                     <button
                       onClick={() => handlePayClick(dueItem.rawItem as RecurringItem)}
-                      className="btn-3d btn-3d-emerald px-3.5 py-2 rounded-xl text-xs font-bold text-slate-950 shrink-0 flex items-center gap-1.5"
+                      className="btn-3d btn-3d-emerald px-4 py-2.5 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <CheckCircle2 className="w-4 h-4" />
                       <span>Pay</span>
                     </button>
                   ) : (
                     <button
                       onClick={() => onNavigateToTab('loans')}
-                      className="btn-3d btn-3d-cyan px-3 py-2 rounded-xl text-xs font-bold text-slate-950 shrink-0"
+                      className="btn-3d btn-3d-cyan px-4 py-2.5 rounded-xl text-xs font-bold shrink-0"
                     >
                       Collect
                     </button>
@@ -348,90 +336,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Income Stream Breakdown Summary */}
-      <div className="obsidian-card rounded-3xl p-5 border border-white/[0.07] space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Income Streams & Investments
-          </h3>
-          <button
-            onClick={() => onNavigateToTab('loans')}
-            className="text-[11px] text-cyan-400 hover:text-cyan-300 transition"
-          >
-            Manage Portfolios
-          </button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2.5 pt-1">
-          <div className="p-3 rounded-2xl bg-slate-900/60 border border-white/[0.04] text-center">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Salary</span>
-            <span className="text-sm font-bold font-mono text-emerald-400 mt-1 block">
-              {isPrivacyMode ? '••••' : formatCurrency(185000, currency, { compact: true })}
-            </span>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-slate-900/60 border border-white/[0.04] text-center">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Dividends</span>
-            <span className="text-sm font-bold font-mono text-cyan-400 mt-1 block">
-              {isPrivacyMode ? '••••' : formatCurrency(35000, currency, { compact: true })}
-            </span>
-          </div>
-
-          <div className="p-3 rounded-2xl bg-slate-900/60 border border-white/[0.04] text-center">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Lending Yield</span>
-            <span className="text-sm font-bold font-mono text-violet-400 mt-1 block">
-              {isPrivacyMode ? '••••' : formatCurrency(14000, currency, { compact: true })}
-            </span>
-          </div>
-        </div>
-      </div>
-
       {/* Date-wise Recent Transactions Stream */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
             Recent Cash Activity
           </h3>
           <button
             onClick={() => onNavigateToTab('calendar')}
-            className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1 transition"
+            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 transition"
           >
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            Calendar View
+            <Calendar className="w-3.5 h-3.5" />
+            Calendar Matrix
           </button>
         </div>
 
         {recentTransactions.length === 0 ? (
-          <div className="p-8 text-center obsidian-card rounded-2xl border border-white/[0.05]">
-            <p className="text-xs text-slate-400">No transactions recorded yet.</p>
+          <div className="app-card p-10 rounded-3xl text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+              <Plus className="w-7 h-7" />
+            </div>
+            <div>
+              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                No Transactions Yet
+              </h4>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
+                All demo data has been cleared. Tap the button below to log your salary, dividend,
+                or first expense.
+              </p>
+            </div>
+            <button
+              onClick={onOpenQuickAdd}
+              className="btn-3d btn-3d-emerald px-5 py-3 rounded-2xl text-sm font-bold inline-flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Log First Record</span>
+            </button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {recentTransactions.map((tx) => (
               <div
                 key={tx.id}
-                className="obsidian-card p-3.5 rounded-2xl border border-white/[0.05] hover:border-white/[0.12] transition flex items-center justify-between gap-3 group"
+                className="app-card p-4 rounded-2xl hover:border-slate-300 dark:hover:border-slate-700 transition flex items-center justify-between gap-3 group"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-white/[0.06] flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
                     {getCategoryIcon(tx.category)}
                   </div>
                   <div className="truncate">
-                    <div className="text-xs font-semibold text-white truncate">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
                       {tx.title}
                     </div>
-                    <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
                       <span>{formatFriendlyDate(tx.date)}</span>
                       <span>·</span>
-                      <span className="text-slate-400">{CATEGORY_LABELS[tx.category] || tx.category}</span>
+                      <span>{CATEGORY_LABELS[tx.category] || tx.category}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-3 shrink-0">
                   <div
-                    className={`text-xs font-mono font-bold ${
-                      tx.type === 'income' ? 'text-emerald-400' : 'text-slate-200'
+                    className={`text-sm sm:text-base font-mono font-bold ${
+                      tx.type === 'income'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {isPrivacyMode
@@ -442,21 +412,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         )}`}
                   </div>
 
-                  {/* Actions: Edit & Delete */}
-                  <div className="flex items-center opacity-70 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition">
                     <button
                       onClick={() => onEditTransaction(tx)}
-                      className="p-1.5 text-slate-400 hover:text-cyan-400 rounded-lg hover:bg-white/[0.05] transition"
+                      className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                       title="Edit"
                     >
-                      <Edit2 className="w-3 h-3" />
+                      <Edit2 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => onDeleteTransaction(tx.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-white/[0.05] transition"
+                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                       title="Delete"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>

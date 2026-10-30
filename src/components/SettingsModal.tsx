@@ -6,15 +6,23 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
-  RefreshCw,
+  Trash2,
   Coins,
-  CheckCircle2,
-  AlertCircle,
-  Smartphone,
   Check,
+  Smartphone,
+  Sun,
+  Moon,
+  AlertCircle,
+  KeyRound,
 } from 'lucide-react';
 import { AppSettings, CurrencyCode } from '../types/finance';
-import { exportFullBackup, importFullBackup, exportTransactionsCSV, resetToSeedDemo } from '../utils/storage';
+import {
+  exportFullBackup,
+  importFullBackup,
+  exportTransactionsCSV,
+  wipeAllDataPermanently,
+  resetToSeedDemo,
+} from '../utils/storage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface SettingsModalProps {
@@ -53,19 +61,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handlePinChangeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{4}$/.test(newPin)) {
-      setPinMessage({ text: 'PIN must be exactly 4 numeric digits', isError: true });
+      setPinMessage({ text: 'PIN must be exactly 4 numeric digits (e.g. 5821)', isError: true });
       return;
     }
     if (newPin !== confirmPin) {
-      setPinMessage({ text: 'PINs do not match', isError: true });
+      setPinMessage({ text: 'PINs do not match. Please re-enter identical 4 digits', isError: true });
       return;
     }
 
     onUpdateSettings({ pin: newPin, isPinEnabled: true });
     setNewPin('');
     setConfirmPin('');
-    setPinMessage({ text: '4-digit PIN updated successfully!', isError: false });
-    showToast('Security PIN updated');
+    setPinMessage({ text: `Passcode successfully updated to ${newPin}!`, isError: false });
+    showToast('PIN passcode updated successfully!');
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -87,80 +95,244 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const handleWipeAll = () => {
+    if (
+      window.confirm(
+        'Are you sure you want to PERMANENTLY WIPE all demo transactions, bills, loans, and notes? This will give you a clean empty app.'
+      )
+    ) {
+      wipeAllDataPermanently();
+      showToast('All demo data permanently wiped!');
+      onDataRestored();
+    }
+  };
+
   const handleResetDemo = () => {
-    if (window.confirm('Reset all financial records back to realistic demo data?')) {
+    if (window.confirm('Load sample demo records for testing?')) {
       resetToSeedDemo();
-      showToast('Restored demo records');
+      showToast('Loaded demo records');
       onDataRestored();
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4">
-      <div className="w-full max-w-lg obsidian-card rounded-t-3xl sm:rounded-3xl border border-white/[0.09] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col animate-slideUp">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-0 sm:p-4">
+      <div className="w-full max-w-lg app-card rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold font-display text-white">Settings & Vault</h2>
-              <p className="text-[11px] text-slate-400">Security, backup & formatting</p>
+              <h2 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-white">
+                Settings & Vault
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Security, backup & formatting</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition"
+            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {toastMessage && (
-          <div className="mx-5 mt-3 p-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-2">
+          <div className="mx-6 mt-3 p-3 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-2 border border-emerald-200 dark:border-emerald-500/30">
             <Check className="w-4 h-4" />
             {toastMessage}
           </div>
         )}
 
         {/* Content */}
-        <div className="p-5 overflow-y-auto no-scrollbar space-y-5">
-          {/* Section 1: Data Vault & Local Backup */}
-          <div className="space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              Local Storage & Folder Export
+        <div className="p-6 overflow-y-auto no-scrollbar space-y-6">
+          {/* Section 0: Theme Preference (Light vs Dark) */}
+          <div className="space-y-3">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <Sun className="w-4 h-4 text-amber-500" />
+              Appearance Theme
             </h3>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Export your entire database to your local files or restore an existing backup on any
-              device.
-            </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-2 gap-3">
               <button
-                onClick={exportFullBackup}
-                className="btn-3d btn-3d-obsidian p-3 rounded-2xl flex items-center gap-2.5 text-left text-xs font-semibold text-white border border-white/[0.08]"
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'light' })}
+                className={`p-3.5 rounded-2xl border text-left flex items-center gap-3 transition ${
+                  settings.theme === 'light'
+                    ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-300 font-bold'
+                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
               >
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0">
-                  <Download className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
+                  <Sun className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="block">Export Backup</span>
-                  <span className="text-[10px] text-slate-400 font-normal">Save JSON to folder</span>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">Light Theme</div>
+                  <div className="text-xs text-slate-500">Crisp white & high contrast</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ theme: 'dark' })}
+                className={`p-3.5 rounded-2xl border text-left flex items-center gap-3 transition ${
+                  settings.theme === 'dark'
+                    ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-300 font-bold'
+                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <div className="w-8 h-8 rounded-xl bg-slate-800 text-cyan-400 flex items-center justify-center">
+                  <Moon className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">Dark Theme</div>
+                  <div className="text-xs text-slate-500">Deep midnight obsidian</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Section 1: 4-digit PIN Passcode Update */}
+          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-violet-500" />
+                  4-Digit PIN Security
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Current PIN: <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{settings.pin}</span>
+                </p>
+              </div>
+
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.isPinEnabled}
+                  onChange={(e) => onUpdateSettings({ isPinEnabled: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
+
+            {settings.isPinEnabled && (
+              <form onSubmit={handlePinChangeSubmit} className="space-y-3 pt-2">
+                {pinMessage && (
+                  <div
+                    className={`p-3 rounded-xl text-xs sm:text-sm flex items-center gap-2 ${
+                      pinMessage.isError
+                        ? 'bg-rose-50 border border-rose-200 text-rose-600'
+                        : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                    }`}
+                  >
+                    {pinMessage.isError ? <AlertCircle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+                    <span>{pinMessage.text}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      New 4-Digit PIN
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      inputMode="numeric"
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 5821"
+                      className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base font-mono font-bold tracking-widest text-slate-900 dark:text-white text-center focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Confirm PIN
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={4}
+                      inputMode="numeric"
+                      value={confirmPin}
+                      onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 5821"
+                      className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base font-mono font-bold tracking-widest text-slate-900 dark:text-white text-center focus:outline-none focus:border-violet-500"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={newPin.length !== 4 || confirmPin.length !== 4}
+                  className="btn-3d btn-3d-violet w-full py-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>Update & Save New PIN</span>
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Section 2: Data Wipe & Clean Slate */}
+          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-rose-500" />
+              Data Wipeout & Blank Slate
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              Permanently wipe all demo transactions, loans, and bills so your app starts 100% clean.
+              Wiped data will NEVER return on refresh.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleWipeAll}
+              className="w-full py-3 px-4 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Wipe All Demo Data Permanently</span>
+            </button>
+          </div>
+
+          {/* Section 3: Data Vault & Local Backup */}
+          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <Download className="w-4 h-4 text-cyan-600" />
+              Local Storage & Folder Export
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                onClick={exportFullBackup}
+                className="btn-3d btn-3d-neutral p-3.5 rounded-2xl flex items-center gap-3 text-left"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Download className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="block text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                    Export JSON Backup
+                  </span>
+                  <span className="text-xs text-slate-500">Save file to device folder</span>
                 </div>
               </button>
 
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="btn-3d btn-3d-obsidian p-3 rounded-2xl flex items-center gap-2.5 text-left text-xs font-semibold text-white border border-white/[0.08]"
+                className="btn-3d btn-3d-neutral p-3.5 rounded-2xl flex items-center gap-3 text-left"
               >
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center shrink-0">
-                  <Upload className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <Upload className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="block">Restore Backup</span>
-                  <span className="text-[10px] text-slate-400 font-normal">Import from JSON file</span>
+                  <span className="block text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                    Restore Backup
+                  </span>
+                  <span className="text-xs text-slate-500">Import saved JSON file</span>
                 </div>
               </button>
 
@@ -173,45 +345,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={exportTransactionsCSV}
-                className="p-3 rounded-2xl bg-slate-900/60 border border-white/[0.05] flex items-center gap-2.5 text-left text-xs font-semibold text-slate-300 hover:text-white"
+                className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center gap-3 text-left text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
+                <FileSpreadsheet className="w-5 h-5 text-emerald-600 shrink-0" />
                 <div>
-                  <span className="block">Export CSV Table</span>
-                  <span className="text-[10px] text-slate-500 font-normal">Excel / Sheets spreadsheet</span>
+                  <span className="block font-bold">Export CSV Spreadsheet</span>
+                  <span className="text-xs text-slate-500 font-normal">Excel / Google Sheets</span>
                 </div>
               </button>
 
               <button
                 onClick={handleResetDemo}
-                className="p-3 rounded-2xl bg-slate-900/60 border border-white/[0.05] flex items-center gap-2.5 text-left text-xs font-semibold text-slate-300 hover:text-white"
+                className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center gap-3 text-left text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900"
               >
-                <RefreshCw className="w-4 h-4 text-amber-400 shrink-0" />
+                <Coins className="w-5 h-5 text-amber-500 shrink-0" />
                 <div>
-                  <span className="block">Reset Demo Data</span>
-                  <span className="text-[10px] text-slate-500 font-normal">Restore seed records</span>
+                  <span className="block font-bold">Load Sample Demo Data</span>
+                  <span className="text-xs text-slate-500 font-normal">For testing & review</span>
                 </div>
               </button>
             </div>
           </div>
 
-          {/* Section 2: Currency & Number Notation */}
-          <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Coins className="w-3.5 h-3.5 text-emerald-400" />
+          {/* Section 4: Currency & Number Notation */}
+          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <Coins className="w-4 h-4 text-emerald-600" />
               Currency & Number Format
             </h3>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Currency</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Currency
+                </label>
                 <select
                   value={settings.currency}
                   onChange={(e) => onUpdateSettings({ currency: e.target.value as CurrencyCode })}
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.08] rounded-xl text-xs font-semibold text-white focus:outline-none"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none"
                 >
                   <option value="INR">Indian Rupee (₹ INR)</option>
                   <option value="USD">US Dollar ($ USD)</option>
@@ -221,13 +395,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Number Grouping</label>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Number Grouping
+                </label>
                 <select
                   value={settings.numberNotation}
                   onChange={(e) =>
                     onUpdateSettings({ numberNotation: e.target.value as 'indian' | 'standard' })
                   }
-                  className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.08] rounded-xl text-xs font-semibold text-white focus:outline-none"
+                  className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none"
                 >
                   <option value="indian">Indian (₹ Lakh / ₹ Crore)</option>
                   <option value="standard">Standard (K / Million / Billion)</option>
@@ -236,93 +412,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 3: 4-digit PIN Passcode */}
-          <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-violet-400" />
-                4-Digit PIN Security
-              </h3>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.isPinEnabled}
-                  onChange={(e) => onUpdateSettings({ isPinEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
-              </label>
-            </div>
-
-            {settings.isPinEnabled && (
-              <form onSubmit={handlePinChangeSubmit} className="space-y-2.5 pt-1">
-                {pinMessage && (
-                  <div
-                    className={`p-2.5 rounded-xl text-xs ${
-                      pinMessage.isError
-                        ? 'bg-rose-500/10 border border-rose-500/30 text-rose-400'
-                        : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                    }`}
-                  >
-                    {pinMessage.text}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">New 4-digit PIN</label>
-                    <input
-                      type="password"
-                      maxLength={4}
-                      inputMode="numeric"
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-                      placeholder="••••"
-                      className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.08] rounded-xl text-xs font-mono tracking-widest text-white text-center focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Confirm PIN</label>
-                    <input
-                      type="password"
-                      maxLength={4}
-                      inputMode="numeric"
-                      value={confirmPin}
-                      onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
-                      placeholder="••••"
-                      className="w-full h-10 px-3 bg-slate-900/80 border border-white/[0.08] rounded-xl text-xs font-mono tracking-widest text-white text-center focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={newPin.length !== 4 || confirmPin.length !== 4}
-                  className="btn-3d btn-3d-violet w-full py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-40"
-                >
-                  Update Passcode
-                </button>
-              </form>
-            )}
-          </div>
-
-          {/* Section 4: Progressive Web App Status */}
-          <div className="p-3.5 rounded-2xl bg-slate-900/50 border border-white/[0.05] space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-cyan-400" />
-                PWA Status
+          {/* Section 5: PWA Status */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
+            <div className="flex items-center justify-between text-xs sm:text-sm">
+              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                <Smartphone className="w-4 h-4 text-cyan-600" />
+                PWA Application Status
               </span>
-              <span className="font-mono text-emerald-400 font-semibold">
-                {isInstalled ? 'Standalone Mode' : 'Browser App'}
+              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                {isInstalled ? 'Installed App' : 'Browser Mode'}
               </span>
             </div>
 
             {isInstallable && (
               <button
                 onClick={install}
-                className="btn-3d btn-3d-cyan w-full py-2.5 rounded-xl text-xs font-bold text-slate-950 flex items-center justify-center gap-1.5"
+                className="btn-3d btn-3d-cyan w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
                 <span>Install FinFlow to Device</span>

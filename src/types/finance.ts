@@ -101,6 +101,7 @@ export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 export interface AppSettings {
   pin: string;
   isPinEnabled: boolean;
+  theme: 'light' | 'dark';
   currency: CurrencyCode;
   numberNotation: 'indian' | 'standard'; // Lakh/Crore vs Thousand/Million
   isPrivacyMode: boolean; // Blurs balances
