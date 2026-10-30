@@ -1,0 +1,6 @@
+{
+  "name": "FinFlow - PWA Financial OS",
+  "description": "Ultra-smooth offline PWA for tracking salary, dividends, recurring bills, and peer loan interest with automated due reminders and 4-digit PIN security.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
