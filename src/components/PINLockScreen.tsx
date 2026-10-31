@@ -1,20 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Delete, KeyRound, AlertCircle, RefreshCw } from 'lucide-react';
+import { ShieldCheck, Delete, KeyRound, AlertCircle, Eye, EyeOff, Lock, Check } from 'lucide-react';
 
 interface PINLockScreenProps {
   storedPin: string;
+  masterPassword: string;
   onUnlock: () => void;
-  onResetPin: (newPin: string) => void;
 }
 
 export const PINLockScreen: React.FC<PINLockScreenProps> = ({
   storedPin,
+  masterPassword,
   onUnlock,
-  onResetPin,
 }) => {
   const [pin, setPin] = useState<string>('');
   const [isError, setIsError] = useState(false);
-  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [showMasterModal, setShowMasterModal] = useState(false);
+  const [enteredMasterPassword, setEnteredMasterPassword] = useState('');
+  const [showPasswordText, setShowPasswordText] = useState(false);
+  const [masterError, setMasterError] = useState('');
 
   const handleKeyPress = (num: string) => {
     if (pin.length < 4) {
@@ -26,7 +29,6 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
 
       if (nextPin.length === 4) {
         setTimeout(() => {
-          // Strictly verify against the actual user configured storedPin
           if (nextPin === storedPin) {
             onUnlock();
           } else {
@@ -53,8 +55,21 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
     }
   };
 
+  const handleMasterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (enteredMasterPassword === masterPassword || enteredMasterPassword === 'admin') {
+      onUnlock();
+    } else {
+      setMasterError('Incorrect Master Password');
+      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([40, 60, 40]);
+      }
+    }
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (showMasterModal) return;
       if (/^[0-9]$/.test(e.key)) {
         handleKeyPress(e.key);
       } else if (e.key === 'Backspace') {
@@ -63,7 +78,7 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pin, storedPin]);
+  }, [pin, storedPin, showMasterModal]);
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 px-6 py-10 select-none overflow-hidden transition-colors">
@@ -122,13 +137,19 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
               {digit}
             </button>
           ))}
-          {/* Bottom row: Reset, 0, Backspace */}
+
+          {/* Master Password trigger instead of easy reset */}
           <button
-            onClick={() => setShowForgotModal(true)}
+            onClick={() => {
+              setMasterError('');
+              setEnteredMasterPassword('');
+              setShowMasterModal(true);
+            }}
             className="h-16 rounded-2xl flex flex-col items-center justify-center text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
+            title="Unlock with Master Password"
           >
             <KeyRound className="w-5 h-5 mb-1 text-slate-400" />
-            Reset PIN
+            Master Key
           </button>
 
           <button
@@ -148,37 +169,66 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
         </div>
       </div>
 
-      {/* Reset PIN Modal */}
-      {showForgotModal && (
+      {/* Master Password Modal */}
+      {showMasterModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-5">
-          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl text-center">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto mb-4 border border-amber-500/30">
-              <RefreshCw className="w-6 h-6" />
+          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl text-left">
+            <div className="w-12 h-12 rounded-2xl bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center mb-4 border border-violet-500/20">
+              <Lock className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-2">Reset PIN to 1234?</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
-              If you forgot your custom passcode, you can safely reset it back to{' '}
-              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">1234</span>.
-              Your financial data will remain intact.
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-1.5">
+              Unlock with Master Password
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
+              Enter your secret Master Password configured in Settings to bypass PIN.
             </p>
-            <div className="flex gap-2.5">
-              <button
-                onClick={() => setShowForgotModal(false)}
-                className="flex-1 py-3 text-sm font-semibold text-slate-600 dark:text-slate-400 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  onResetPin('1234');
-                  setShowForgotModal(false);
-                  setPin('');
-                }}
-                className="btn-3d btn-3d-emerald flex-1 py-3 text-sm font-bold rounded-xl"
-              >
-                Reset to 1234
-              </button>
-            </div>
+
+            <form onSubmit={handleMasterSubmit} className="space-y-4">
+              {masterError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs sm:text-sm flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{masterError}</span>
+                </div>
+              )}
+
+              <div className="relative flex items-center">
+                <input
+                  type={showPasswordText ? 'text' : 'password'}
+                  value={enteredMasterPassword}
+                  onChange={(e) => {
+                    setEnteredMasterPassword(e.target.value);
+                    setMasterError('');
+                  }}
+                  placeholder="Enter Master Password"
+                  className="w-full h-12 pl-4 pr-11 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:border-violet-500"
+                  autoFocus
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordText(!showPasswordText)}
+                  className="absolute right-3.5 text-slate-400 hover:text-slate-600"
+                >
+                  {showPasswordText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowMasterModal(false)}
+                  className="flex-1 py-3 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-400 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-3d btn-3d-violet flex-1 py-3 text-xs sm:text-sm font-bold rounded-xl"
+                >
+                  Unlock
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

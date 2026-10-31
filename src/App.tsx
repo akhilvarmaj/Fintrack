@@ -5,6 +5,8 @@ import {
   LoanRecord,
   DividendRecord,
   FinancialNote,
+  VaultDocument,
+  DeficitAuditEntry,
   AppSettings,
   CurrencyCode,
   LoanRepayment,
@@ -24,6 +26,7 @@ import { RecurringBillsView } from './components/RecurringBillsView';
 import { LendingDividendsView } from './components/LendingDividendsView';
 import { CalendarView } from './components/CalendarView';
 import { NotesTrackerView } from './components/NotesTrackerView';
+import { DocumentVaultView } from './components/DocumentVaultView';
 import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PINLockScreen } from './components/PINLockScreen';
@@ -71,6 +74,14 @@ export default function App() {
     loadFromStorage<FinancialNote[]>(KEYS.NOTES, [])
   );
 
+  const [vaultDocuments, setVaultDocuments] = useState<VaultDocument[]>(() =>
+    loadFromStorage<VaultDocument[]>(KEYS.VAULT, [])
+  );
+
+  const [deficits, setDeficits] = useState<DeficitAuditEntry[]>(() =>
+    loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, [])
+  );
+
   // Security Lock State
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     const s = loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS);
@@ -111,6 +122,8 @@ export default function App() {
     setLoans(loadFromStorage<LoanRecord[]>(KEYS.LOANS, []));
     setDividends(loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, []));
     setNotes(loadFromStorage<FinancialNote[]>(KEYS.NOTES, []));
+    setVaultDocuments(loadFromStorage<VaultDocument[]>(KEYS.VAULT, []));
+    setDeficits(loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, []));
     setSettings(loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS));
   }, []);
 
@@ -137,6 +150,16 @@ export default function App() {
   const updateNotes = (next: FinancialNote[]) => {
     setNotes(next);
     saveToStorage(KEYS.NOTES, next);
+  };
+
+  const updateVaultDocuments = (next: VaultDocument[]) => {
+    setVaultDocuments(next);
+    saveToStorage(KEYS.VAULT, next);
+  };
+
+  const updateDeficits = (next: DeficitAuditEntry[]) => {
+    setDeficits(next);
+    saveToStorage(KEYS.DEFICITS, next);
   };
 
   const handleUpdateSettings = (partial: Partial<AppSettings>) => {
@@ -329,6 +352,31 @@ export default function App() {
     updateNotes(notes.filter((n) => n.id !== id));
   };
 
+  // 6. Emergency Document Vault Handlers
+  const handleAddDocument = (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => {
+    const newDoc: VaultDocument = {
+      ...doc,
+      id: `doc-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    updateVaultDocuments([newDoc, ...vaultDocuments]);
+  };
+
+  const handleDeleteDocument = (id: string) => {
+    updateVaultDocuments(vaultDocuments.filter((d) => d.id !== id));
+  };
+
+  // 7. Deficit Audit Handlers
+  const handleSaveDeficitAudit = (entry: Omit<DeficitAuditEntry, 'id' | 'createdAt'>) => {
+    const newAudit: DeficitAuditEntry = {
+      ...entry,
+      id: `def-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    const filtered = deficits.filter((d) => d.month !== entry.month);
+    updateDeficits([newAudit, ...filtered]);
+  };
+
   const urgentDueCount = useMemo(() => {
     return recurring.filter((item) => {
       if (item.status !== 'active') return false;
@@ -343,11 +391,8 @@ export default function App() {
       {isLocked && settings.isPinEnabled && (
         <PINLockScreen
           storedPin={settings.pin}
+          masterPassword={settings.masterPassword || 'admin'}
           onUnlock={() => setIsLocked(false)}
-          onResetPin={(newPin) => {
-            handleUpdateSettings({ pin: newPin });
-            setIsLocked(false);
-          }}
         />
       )}
 
@@ -378,6 +423,7 @@ export default function App() {
             transactions={transactions}
             recurring={recurring}
             loans={loans}
+            deficits={deficits}
             currency={settings.currency}
             isPrivacyMode={settings.isPrivacyMode}
             onMarkRecurringPaid={handleMarkRecurringPaid}
@@ -389,6 +435,7 @@ export default function App() {
               setQuickAddInitialDate(undefined);
               setIsQuickAddOpen(true);
             }}
+            onSaveDeficitAudit={handleSaveDeficitAudit}
           />
         )}
 
@@ -419,6 +466,25 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'vault' && (
+          <DocumentVaultView
+            documents={vaultDocuments}
+            onAddDocument={handleAddDocument}
+            onDeleteDocument={handleDeleteDocument}
+          />
+        )}
+
+        {activeTab === 'notes' && (
+          <NotesTrackerView
+            notes={notes}
+            currency={settings.currency}
+            isPrivacyMode={settings.isPrivacyMode}
+            onAddNote={handleAddNote}
+            onUpdateNote={handleUpdateNote}
+            onDeleteNote={handleDeleteNote}
+          />
+        )}
+
         {activeTab === 'calendar' && (
           <CalendarView
             transactions={transactions}
@@ -433,17 +499,6 @@ export default function App() {
             }}
             onEditTransaction={handleEditTransaction}
             onDeleteTransaction={handleDeleteTransaction}
-          />
-        )}
-
-        {activeTab === 'notes' && (
-          <NotesTrackerView
-            notes={notes}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onAddNote={handleAddNote}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
           />
         )}
       </main>

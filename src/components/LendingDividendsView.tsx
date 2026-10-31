@@ -56,9 +56,15 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   const [principalAmount, setPrincipalAmount] = useState('');
   const [interestRatePercent, setInterestRatePercent] = useState('2');
   const [monthlyInterestDueDay, setMonthlyInterestDueDay] = useState(5);
+  const [currentMonthInterestOverride, setCurrentMonthInterestOverride] = useState('');
+  const [isRecurring, setIsRecurring] = useState(true);
   const [loanStartDate, setLoanStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [loanNotes, setLoanNotes] = useState('');
   const [loanError, setLoanError] = useState('');
+
+  // Variable interest quick-adjust modal
+  const [adjustInterestLoan, setAdjustInterestLoan] = useState<LoanRecord | null>(null);
+  const [adjustedInterestAmount, setAdjustedInterestAmount] = useState('');
 
   // Repayment Form State
   const [repaymentType, setRepaymentType] = useState<'interest' | 'principal'>('interest');
@@ -81,6 +87,8 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     setPrincipalAmount('');
     setInterestRatePercent('2');
     setMonthlyInterestDueDay(5);
+    setCurrentMonthInterestOverride('');
+    setIsRecurring(true);
     setLoanStartDate(new Date().toISOString().split('T')[0]);
     setLoanNotes('');
     setLoanError('');
@@ -94,6 +102,10 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     setPrincipalAmount(String(loan.principalAmount));
     setInterestRatePercent(String(loan.interestRatePercent));
     setMonthlyInterestDueDay(loan.monthlyInterestDueDay);
+    setCurrentMonthInterestOverride(
+      loan.currentMonthInterestOverride ? String(loan.currentMonthInterestOverride) : ''
+    );
+    setIsRecurring(loan.recurring ?? true);
     setLoanStartDate(loan.startDate);
     setLoanNotes(loan.notes || '');
     setLoanError('');
@@ -117,6 +129,8 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
       return;
     }
 
+    const overrideAmt = currentMonthInterestOverride ? parseFloat(currentMonthInterestOverride) : undefined;
+
     if (editingLoan) {
       onUpdateLoan(editingLoan.id, {
         borrowerName: borrowerName.trim(),
@@ -125,6 +139,8 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
         remainingPrincipal: editingLoan.remainingPrincipal || principal,
         interestRatePercent: rate,
         monthlyInterestDueDay: Number(monthlyInterestDueDay),
+        currentMonthInterestOverride: isNaN(overrideAmt || 0) ? undefined : overrideAmt,
+        recurring: isRecurring,
         startDate: loanStartDate,
         notes: loanNotes.trim() || undefined,
       });
@@ -135,8 +151,9 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
         principalAmount: principal,
         remainingPrincipal: principal,
         interestRatePercent: rate,
-        ratePeriod: 'monthly',
         monthlyInterestDueDay: Number(monthlyInterestDueDay),
+        currentMonthInterestOverride: isNaN(overrideAmt || 0) ? undefined : overrideAmt,
+        recurring: isRecurring,
         startDate: loanStartDate,
         status: 'active',
         notes: loanNotes.trim() || undefined,
@@ -148,11 +165,24 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   const openRepaymentModal = (loan: LoanRecord) => {
     setSelectedLoanForRepayment(loan);
     setRepaymentType('interest');
-    const monthlyInterest = (loan.remainingPrincipal * loan.interestRatePercent) / 100;
+    const monthlyInterest =
+      loan.currentMonthInterestOverride !== undefined
+        ? loan.currentMonthInterestOverride
+        : (loan.remainingPrincipal * loan.interestRatePercent) / 100;
     setRepaymentAmount(String(monthlyInterest));
     setRepaymentDate(new Date().toISOString().split('T')[0]);
     setRepaymentNotes(`Interest for ${new Date().toLocaleString('default', { month: 'long' })}`);
     setIsRepaymentModalOpen(true);
+  };
+
+  const handleAdjustInterestSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustInterestLoan) return;
+    const amt = parseFloat(adjustedInterestAmount);
+    onUpdateLoan(adjustInterestLoan.id, {
+      currentMonthInterestOverride: isNaN(amt) ? undefined : amt,
+    });
+    setAdjustInterestLoan(null);
   };
 
   const handleRepaymentSubmit = (e: React.FormEvent) => {
@@ -213,6 +243,9 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   const totalPrincipalOut = loans.reduce((sum, l) => sum + l.remainingPrincipal, 0);
   const totalMonthlyInterestExpected = loans.reduce((sum, l) => {
     if (l.status !== 'active') return sum;
+    if (l.currentMonthInterestOverride !== undefined) {
+      return sum + l.currentMonthInterestOverride;
+    }
     return sum + (l.remainingPrincipal * l.interestRatePercent) / 100;
   }, 0);
 
@@ -313,7 +346,10 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                   loan.monthlyInterestDueDay,
                   hasPaidCurrentMonth ? `${currentMonthPrefix}-01` : undefined
                 );
-                const monthlyInterest = (loan.remainingPrincipal * loan.interestRatePercent) / 100;
+                const effectiveMonthlyInterest =
+                  loan.currentMonthInterestOverride !== undefined
+                    ? loan.currentMonthInterestOverride
+                    : (loan.remainingPrincipal * loan.interestRatePercent) / 100;
 
                 return (
                   <div
@@ -351,34 +387,76 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Monthly Interest Schedule Strip */}
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between text-xs sm:text-sm">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-slate-500" />
-                        <span className="text-slate-700 dark:text-slate-300 font-medium">
-                          Interest Due: {loan.monthlyInterestDueDay}th of month
-                        </span>
+                    {/* Monthly Interest Schedule & Recurrence Strip */}
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
+                      <div className="flex items-center justify-between text-xs sm:text-sm">
+                        <div className="flex items-center gap-1.5">
+                          <Calendar className="w-4 h-4 text-slate-500" />
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">
+                            Interest Due: {loan.monthlyInterestDueDay}th of month
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            +{formatCurrency(effectiveMonthlyInterest, currency)}
+                          </span>
+                          {loan.currentMonthInterestOverride !== undefined && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300">
+                              Adjusted
+                            </span>
+                          )}
+                          <span
+                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                              hasPaidCurrentMonth
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200'
+                                : due.status === 'overdue'
+                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200'
+                                : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200'
+                            }`}
+                          >
+                            {hasPaidCurrentMonth
+                              ? 'Paid this month'
+                              : due.status === 'overdue'
+                              ? `Overdue by ${due.daysDiff}d`
+                              : `Due in ${due.daysDiff}d`}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          +{formatCurrency(monthlyInterest, currency)}
-                        </span>
-                        <span
-                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                            hasPaidCurrentMonth
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200'
-                              : due.status === 'overdue'
-                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200'
-                              : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200'
-                          }`}
+                      {/* Recurrence & Variable adjustment controls */}
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-700/40 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-md font-semibold ${
+                              loan.recurring !== false
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                                : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {loan.recurring !== false ? '● Recurring Monthly' : '○ Recurrence Stopped'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateLoan(loan.id, { recurring: loan.recurring === false ? true : false })
+                            }
+                            className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 underline font-medium"
+                          >
+                            {loan.recurring !== false ? 'Stop Recurrence' : 'Resume Monthly'}
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdjustInterestLoan(loan);
+                            setAdjustedInterestAmount(String(effectiveMonthlyInterest));
+                          }}
+                          className="text-xs text-cyan-600 dark:text-cyan-400 font-semibold hover:underline"
                         >
-                          {hasPaidCurrentMonth
-                            ? 'Paid this month'
-                            : due.status === 'overdue'
-                            ? `Overdue by ${due.daysDiff}d`
-                            : `Due in ${due.daysDiff}d`}
-                        </span>
+                          Change This Month Interest
+                        </button>
                       </div>
                     </div>
 
@@ -772,6 +850,33 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                 </div>
               </div>
 
+              {/* Monthly recurrence & variable interest fields */}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={isRecurring}
+                    onChange={(e) => setIsRecurring(e.target.checked)}
+                    className="w-4 h-4 rounded text-violet-600 focus:ring-violet-500"
+                  />
+                  <span>Recurs every month until stopped</span>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    This Month Variable Interest Amount (Optional Override)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={currentMonthInterestOverride}
+                    onChange={(e) => setCurrentMonthInterestOverride(e.target.value)}
+                    placeholder="Leave blank for calculated standard interest"
+                    className="w-full h-10 px-3 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Notes / Terms
@@ -792,6 +897,66 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                   <span>{editingLoan ? 'Update Loan' : 'Record Loan'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Adjust Monthly Interest Modal */}
+      {adjustInterestLoan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-sm app-card rounded-3xl p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Adjust Month Interest: {adjustInterestLoan.borrowerName}
+              </h3>
+              <button
+                onClick={() => setAdjustInterestLoan(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAdjustInterestSubmit} className="pt-4 space-y-4">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Lending interest can vary month to month. Update the exact interest expected from{' '}
+                {adjustInterestLoan.borrowerName} for this billing cycle.
+              </p>
+
+              <div>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Monthly Interest Amount ({currency})
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  value={adjustedInterestAmount}
+                  onChange={(e) => setAdjustedInterestAmount(e.target.value)}
+                  placeholder="e.g. 5000"
+                  className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-base font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateLoan(adjustInterestLoan.id, { currentMonthInterestOverride: undefined });
+                    setAdjustInterestLoan(null);
+                  }}
+                  className="flex-1 py-3 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                >
+                  Reset to Standard %
+                </button>
+                <button
+                  type="submit"
+                  className="btn-3d btn-3d-cyan flex-1 py-3 text-xs font-bold rounded-xl"
+                >
+                  Save Override
                 </button>
               </div>
             </form>

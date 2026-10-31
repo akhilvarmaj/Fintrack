@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   TrendingUp,
   AlertTriangle,
@@ -15,6 +15,9 @@ import {
   ArrowDownRight,
   HandCoins,
   Plus,
+  HelpCircle,
+  X,
+  ShieldAlert,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -23,6 +26,7 @@ import {
   LoanRecord,
   CurrencyCode,
   TransactionCategory,
+  DeficitAuditEntry,
 } from '../types/finance';
 import { formatCurrency, formatFriendlyDate, getMonthlyDueStatus, CATEGORY_LABELS } from '../utils/formatters';
 
@@ -30,6 +34,7 @@ interface DashboardViewProps {
   transactions: Transaction[];
   recurring: RecurringItem[];
   loans: LoanRecord[];
+  deficits?: DeficitAuditEntry[];
   currency: CurrencyCode;
   isPrivacyMode: boolean;
   onMarkRecurringPaid: (item: RecurringItem) => void;
@@ -37,12 +42,14 @@ interface DashboardViewProps {
   onDeleteTransaction: (id: string) => void;
   onNavigateToTab: (tab: 'bills' | 'loans' | 'calendar') => void;
   onOpenQuickAdd: () => void;
+  onSaveDeficitAudit?: (entry: Omit<DeficitAuditEntry, 'id' | 'createdAt'>) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   transactions,
   recurring,
   loans,
+  deficits = [],
   currency,
   isPrivacyMode,
   onMarkRecurringPaid,
@@ -50,7 +57,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onDeleteTransaction,
   onNavigateToTab,
   onOpenQuickAdd,
+  onSaveDeficitAudit,
 }) => {
+  const [isDeficitModalOpen, setIsDeficitModalOpen] = useState(false);
+  const [fundingSource, setFundingSource] = useState<DeficitAuditEntry['fundingSource']>('savings');
+  const [deficitExplanation, setDeficitExplanation] = useState('');
+  const [dismissedDeficitMonth, setDismissedDeficitMonth] = useState<string | null>(null);
   // Current month calculations
   const { totalIncome, totalExpense, netBalance, urgentDues } = useMemo(() => {
     const today = new Date();
@@ -135,6 +147,45 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       urgentDues: urgent,
     };
   }, [transactions, recurring, loans]);
+
+  const currentMonthKey = `${new Date().getFullYear()}-${String(
+    new Date().getMonth() + 1
+  ).padStart(2, '0')}`;
+  const currentMonthAudit = deficits.find((d) => d.month === currentMonthKey);
+  const isDeficit = totalExpense > totalIncome;
+  const deficitAmount = Math.max(0, totalExpense - totalIncome);
+
+  // End-of-month auto reflection popup (25th or later of the month)
+  useEffect(() => {
+    const today = new Date();
+    const day = today.getDate();
+    if (
+      day >= 25 &&
+      isDeficit &&
+      !currentMonthAudit &&
+      dismissedDeficitMonth !== currentMonthKey
+    ) {
+      setIsDeficitModalOpen(true);
+    }
+  }, [isDeficit, currentMonthAudit, dismissedDeficitMonth, currentMonthKey]);
+
+  const handleDeficitSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (onSaveDeficitAudit) {
+      onSaveDeficitAudit({
+        month: currentMonthKey,
+        deficitAmount,
+        totalIncome,
+        totalExpense,
+        fundingSource,
+        explanation: deficitExplanation.trim() || 'Covered via personal contingency funds',
+      });
+    }
+    try {
+      confetti({ particleCount: 40, spread: 50, colors: ['#059669', '#0284C7'] });
+    } catch {}
+    setIsDeficitModalOpen(false);
+  };
 
   const handlePayClick = (item: RecurringItem) => {
     try {
@@ -234,6 +285,145 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Live Deficit Warning & End-of-Month Reflection Banner */}
+      {isDeficit && (
+        <div className="p-4 sm:p-5 rounded-3xl bg-amber-500/10 dark:bg-amber-950/20 border border-amber-500/30 dark:border-amber-500/40 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Deficit Alert: Outflow exceeds Inflow</span>
+                  <span className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-500/20">
+                    -{formatCurrency(deficitAmount, currency)}
+                  </span>
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                  {currentMonthAudit ? (
+                    <span className="text-emerald-700 dark:text-emerald-300 font-medium">
+                      ✓ Managed via {currentMonthAudit.fundingSource.replace('_', ' ')}: "{currentMonthAudit.explanation}"
+                    </span>
+                  ) : (
+                    <span>
+                      Your monthly spending is higher than your earnings this cycle. How did you cover the deficit?
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setIsDeficitModalOpen(true)}
+              className="btn-3d btn-3d-amber px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0"
+            >
+              {currentMonthAudit ? 'Edit Strategy' : 'Record Solution'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Deficit Management Modal */}
+      {isDeficitModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+          <div className="w-full max-w-md app-card rounded-3xl p-6 shadow-2xl flex flex-col max-h-[92vh]">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Expense Deficit Reflection
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Monthly Shortfall: {formatCurrency(deficitAmount, currency)}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setDismissedDeficitMonth(currentMonthKey);
+                  setIsDeficitModalOpen(false);
+                }}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleDeficitSubmit} className="pt-4 space-y-4">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                For this month, total expenses ({formatCurrency(totalExpense, currency)}) exceed income ({formatCurrency(totalIncome, currency)}). Please log how you covered this difference to keep your ledger realistic:
+              </p>
+
+              <div>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  How Did You Cover This Deficit?
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'savings', label: 'Emergency Savings' },
+                    { id: 'credit_card', label: 'Credit Card' },
+                    { id: 'borrowing', label: 'Loan / Borrowing' },
+                    { id: 'family', label: 'Family / Friend Gift' },
+                    { id: 'other', label: 'Other Funds' },
+                  ].map((src) => (
+                    <button
+                      type="button"
+                      key={src.id}
+                      onClick={() => setFundingSource(src.id as any)}
+                      className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition ${
+                        fundingSource === src.id
+                          ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 font-bold'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Explanation / Management Strategy
+                </label>
+                <textarea
+                  value={deficitExplanation}
+                  onChange={(e) => setDeficitExplanation(e.target.value)}
+                  rows={3}
+                  placeholder="e.g. Paid annual car insurance and home repairs; used savings buffer, will replenish next month."
+                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none resize-none"
+                  required
+                />
+              </div>
+
+              <div className="pt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedDeficitMonth(currentMonthKey);
+                    setIsDeficitModalOpen(false);
+                  }}
+                  className="flex-1 py-3 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-400 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200"
+                >
+                  Remind Later
+                </button>
+                <button
+                  type="submit"
+                  className="btn-3d btn-3d-amber flex-1 py-3 text-xs sm:text-sm font-bold rounded-xl flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                  <span>Save Audit</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Urgent Reminders / Automated Payment Alerts */}
       {urgentDues.length > 0 && (

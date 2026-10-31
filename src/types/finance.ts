@@ -30,17 +30,30 @@ export interface Transaction {
   createdAt: string;
 }
 
-export type RecurringCategory = 'rent' | 'utility' | 'subscription' | 'loan_emi' | 'insurance' | 'other';
+export type RecurringType = 'expense' | 'income';
+export type RecurringCategory =
+  | 'salary'
+  | 'freelance'
+  | 'dividend'
+  | 'rent'
+  | 'utility'
+  | 'subscription'
+  | 'loan_emi'
+  | 'insurance'
+  | 'other';
+
 export type Frequency = 'monthly' | 'quarterly' | 'yearly';
 
 export interface RecurringItem {
   id: string;
   title: string;
+  type: RecurringType; // 'expense' or 'income'
   category: RecurringCategory;
   amount: number;
   frequency: Frequency;
-  dueDay: number; // 1 to 31
-  autoReminderDays: number; // e.g. 3 days before
+  dueDay: number; // 1 to 31 (ignored if isLastWorkingDay is true)
+  isLastWorkingDay?: boolean; // For salary: credits on last working day (Mon-Sat)
+  autoReminderDays: number;
   lastPaidDate?: string; // YYYY-MM-DD
   billingEntity?: string;
   status: 'active' | 'paused';
@@ -61,13 +74,13 @@ export interface LoanRecord {
   phone?: string;
   principalAmount: number;
   remainingPrincipal: number;
-  interestRatePercent: number; // e.g. 2 means 2% per month
-  ratePeriod: 'monthly' | 'annual';
+  interestRatePercent: number; // base monthly interest %
   monthlyInterestDueDay: number; // 1 to 31
+  currentMonthInterestOverride?: number; // Variable interest for current cycle
+  recurring: boolean; // Recurs every month until stopped
   startDate: string; // YYYY-MM-DD
-  expectedEndDate?: string;
   notes?: string;
-  status: 'active' | 'cleared';
+  status: 'active' | 'paused' | 'cleared';
   repaymentHistory: LoanRepayment[];
 }
 
@@ -77,12 +90,18 @@ export interface DividendRecord {
   investedCapital: number;
   payoutDate: string; // YYYY-MM-DD
   dividendAmount: number;
-  yieldPercent?: number; // e.g. (dividend / investedCapital) * 100
+  yieldPercent?: number;
   notes?: string;
 }
 
 export type NoteStatus = 'todo' | 'in_progress' | 'settled';
 export type NotePriority = 'low' | 'medium' | 'high';
+
+export interface NoteComment {
+  id: string;
+  text: string;
+  createdAt: string;
+}
 
 export interface FinancialNote {
   id: string;
@@ -93,13 +112,48 @@ export interface FinancialNote {
   dueDate?: string; // YYYY-MM-DD
   relatedAmount?: number;
   tags?: string[];
+  comments: NoteComment[];
   updatedAt: string;
+}
+
+export type VaultCategory =
+  | 'identity'
+  | 'vehicle'
+  | 'insurance'
+  | 'property'
+  | 'financial'
+  | 'other';
+
+export interface VaultDocument {
+  id: string;
+  title: string;
+  category: VaultCategory;
+  tags: string[];
+  fileName: string;
+  fileType: string; // e.g. 'image/jpeg', 'application/pdf', 'application/vnd.openxmlformats...'
+  fileSize: number; // in bytes
+  fileData: string; // Base64 data URL
+  expiryDate?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface DeficitAuditEntry {
+  id: string;
+  month: string; // YYYY-MM
+  deficitAmount: number;
+  totalIncome: number;
+  totalExpense: number;
+  fundingSource: 'savings' | 'credit_card' | 'borrowing' | 'family' | 'other';
+  explanation: string;
+  createdAt: string;
 }
 
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 
 export interface AppSettings {
   pin: string;
+  masterPassword: string; // Emergency master password to unlock if PIN forgotten
   isPinEnabled: boolean;
   theme: 'light' | 'dark';
   currency: CurrencyCode;

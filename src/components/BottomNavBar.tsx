@@ -3,12 +3,12 @@ import {
   LayoutDashboard,
   Receipt,
   HandCoins,
-  CalendarDays,
+  ShieldAlert,
   StickyNote,
   Plus,
 } from 'lucide-react';
 
-export type TabKey = 'dashboard' | 'bills' | 'loans' | 'calendar' | 'notes';
+export type TabKey = 'dashboard' | 'bills' | 'loans' | 'vault' | 'notes' | 'calendar';
 
 interface BottomNavBarProps {
   activeTab: TabKey;
@@ -24,141 +24,173 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   urgentDueCount = 0,
 }) => {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#090D16]/95 backdrop-blur-xl border-t border-slate-200 dark:border-white/[0.08] pb-[env(safe-area-inset-bottom,0px)] shadow-lg transition-colors">
-      <div className="max-w-md mx-auto grid grid-cols-5 items-center h-16 px-1 relative">
-        {/* Tab 1: Dashboard */}
+    <>
+      {/* Floating 3D Quick Add Button */}
+      <div className="fixed bottom-20 right-4 sm:right-6 z-40">
         <button
-          onClick={() => onTabChange('dashboard')}
-          className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
-          aria-label="Dashboard"
+          onClick={onOpenQuickAdd}
+          className="btn-3d btn-3d-emerald w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-transform"
+          aria-label="Quick Add Transaction"
+          title="Log New Income or Expense"
         >
-          <div
-            className={`transition-all duration-200 ${
-              activeTab === 'dashboard'
-                ? 'text-emerald-600 dark:text-emerald-400 scale-110'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <LayoutDashboard className="w-5 h-5" />
-          </div>
-          <span
-            className={`text-xs font-semibold tracking-tight mt-1 transition-colors ${
-              activeTab === 'dashboard'
-                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Overview
-          </span>
-          {activeTab === 'dashboard' && (
-            <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#34D399]" />
-          )}
-        </button>
-
-        {/* Tab 2: Recurring Bills & Dues */}
-        <button
-          onClick={() => onTabChange('bills')}
-          className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
-          aria-label="Bills"
-        >
-          <div
-            className={`relative transition-all duration-200 ${
-              activeTab === 'bills'
-                ? 'text-amber-600 dark:text-amber-400 scale-110'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Receipt className="w-5 h-5" />
-            {urgentDueCount > 0 && (
-              <span className="absolute -top-1 -right-2 w-4 h-4 rounded-full bg-amber-500 text-[10px] font-bold text-white flex items-center justify-center shadow-md animate-pulse">
-                {urgentDueCount}
-              </span>
-            )}
-          </div>
-          <span
-            className={`text-xs font-semibold tracking-tight mt-1 transition-colors ${
-              activeTab === 'bills'
-                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Bills
-          </span>
-          {activeTab === 'bills' && (
-            <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-amber-500 shadow-[0_0_8px_#F59E0B]" />
-          )}
-        </button>
-
-        {/* Tab 3: Center 3D Action Button */}
-        <div className="flex items-center justify-center">
-          <button
-            onClick={onOpenQuickAdd}
-            className="btn-3d btn-3d-emerald -mt-6 w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-xl"
-            aria-label="Quick Add Transaction"
-            title="Log New Income or Expense"
-          >
-            <Plus className="w-7 h-7 stroke-[2.5]" />
-          </button>
-        </div>
-
-        {/* Tab 4: Loans & Dividends */}
-        <button
-          onClick={() => onTabChange('loans')}
-          className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
-          aria-label="Loans and Dividends"
-        >
-          <div
-            className={`transition-all duration-200 ${
-              activeTab === 'loans'
-                ? 'text-cyan-600 dark:text-cyan-400 scale-110'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <HandCoins className="w-5 h-5" />
-          </div>
-          <span
-            className={`text-xs font-semibold tracking-tight mt-1 transition-colors ${
-              activeTab === 'loans'
-                ? 'text-cyan-600 dark:text-cyan-400 font-bold'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Lending
-          </span>
-          {activeTab === 'loans' && (
-            <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-cyan-500 shadow-[0_0_8px_#06B6D4]" />
-          )}
-        </button>
-
-        {/* Tab 5: Calendar */}
-        <button
-          onClick={() => onTabChange('calendar')}
-          className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
-          aria-label="Calendar"
-        >
-          <div
-            className={`transition-all duration-200 ${
-              activeTab === 'calendar'
-                ? 'text-violet-600 dark:text-violet-400 scale-110'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <CalendarDays className="w-5 h-5" />
-          </div>
-          <span
-            className={`text-xs font-semibold tracking-tight mt-1 transition-colors ${
-              activeTab === 'calendar'
-                ? 'text-violet-600 dark:text-violet-400 font-bold'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            Calendar
-          </span>
-          {activeTab === 'calendar' && (
-            <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-violet-500 shadow-[0_0_8px_#8B5CF6]" />
-          )}
+          <Plus className="w-7 h-7 stroke-[2.5]" />
         </button>
       </div>
-    </nav>
+
+      {/* 5-Column Navigation Bar */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#090D16]/95 backdrop-blur-xl border-t border-slate-200 dark:border-white/[0.08] pb-[env(safe-area-inset-bottom,0px)] shadow-lg transition-colors">
+        <div className="max-w-md mx-auto grid grid-cols-5 items-center h-16 px-1 relative">
+          {/* Tab 1: Dashboard */}
+          <button
+            onClick={() => onTabChange('dashboard')}
+            className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
+            aria-label="Dashboard"
+          >
+            <div
+              className={`transition-all duration-200 ${
+                activeTab === 'dashboard'
+                  ? 'text-emerald-600 dark:text-emerald-400 scale-110'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <LayoutDashboard className="w-5 h-5" />
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs font-semibold tracking-tight mt-1 transition-colors ${
+                activeTab === 'dashboard'
+                  ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Overview
+            </span>
+            {activeTab === 'dashboard' && (
+              <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#34D399]" />
+            )}
+          </button>
+
+          {/* Tab 2: Recurring Bills & Salary */}
+          <button
+            onClick={() => onTabChange('bills')}
+            className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
+            aria-label="Bills & Salary"
+          >
+            <div
+              className={`relative transition-all duration-200 ${
+                activeTab === 'bills'
+                  ? 'text-amber-600 dark:text-amber-400 scale-110'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Receipt className="w-5 h-5" />
+              {urgentDueCount > 0 && (
+                <span className="absolute -top-1 -right-2 w-4 h-4 rounded-full bg-amber-500 text-[10px] font-bold text-white flex items-center justify-center shadow-md animate-pulse">
+                  {urgentDueCount}
+                </span>
+              )}
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs font-semibold tracking-tight mt-1 transition-colors ${
+                activeTab === 'bills'
+                  ? 'text-amber-600 dark:text-amber-400 font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Bills
+            </span>
+            {activeTab === 'bills' && (
+              <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-amber-500 shadow-[0_0_8px_#F59E0B]" />
+            )}
+          </button>
+
+          {/* Tab 3: Loans & Dividends */}
+          <button
+            onClick={() => onTabChange('loans')}
+            className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
+            aria-label="Loans and Dividends"
+          >
+            <div
+              className={`transition-all duration-200 ${
+                activeTab === 'loans'
+                  ? 'text-cyan-600 dark:text-cyan-400 scale-110'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <HandCoins className="w-5 h-5" />
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs font-semibold tracking-tight mt-1 transition-colors ${
+                activeTab === 'loans'
+                  ? 'text-cyan-600 dark:text-cyan-400 font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Lending
+            </span>
+            {activeTab === 'loans' && (
+              <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-cyan-500 shadow-[0_0_8px_#06B6D4]" />
+            )}
+          </button>
+
+          {/* Tab 4: Emergency Document Vault */}
+          <button
+            onClick={() => onTabChange('vault')}
+            className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
+            aria-label="Document Vault"
+          >
+            <div
+              className={`transition-all duration-200 ${
+                activeTab === 'vault'
+                  ? 'text-emerald-600 dark:text-emerald-400 scale-110'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs font-semibold tracking-tight mt-1 transition-colors ${
+                activeTab === 'vault'
+                  ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Vault
+            </span>
+            {activeTab === 'vault' && (
+              <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10B981]" />
+            )}
+          </button>
+
+          {/* Tab 5: Action Notes Pad */}
+          <button
+            onClick={() => onTabChange('notes')}
+            className="flex flex-col items-center justify-center h-full min-h-[48px] transition-colors relative"
+            aria-label="Notes Pad"
+          >
+            <div
+              className={`transition-all duration-200 ${
+                activeTab === 'notes'
+                  ? 'text-violet-600 dark:text-violet-400 scale-110'
+                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <StickyNote className="w-5 h-5" />
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs font-semibold tracking-tight mt-1 transition-colors ${
+                activeTab === 'notes'
+                  ? 'text-violet-600 dark:text-violet-400 font-bold'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              Notes
+            </span>
+            {activeTab === 'notes' && (
+              <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-violet-500 shadow-[0_0_8px_#8B5CF6]" />
+            )}
+          </button>
+        </div>
+      </nav>
+    </>
   );
 };

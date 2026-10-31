@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   X,
   ShieldCheck,
@@ -14,6 +14,7 @@ import {
   Moon,
   AlertCircle,
   KeyRound,
+  ShieldAlert,
 } from 'lucide-react';
 import { AppSettings, CurrencyCode } from '../types/finance';
 import {
@@ -40,6 +41,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   onDataRestored,
 }) => {
+  // Lock body scroll to prevent page shift / jumping when modal is opened
+  useEffect(() => {
+    if (isOpen) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const { isInstallable, isInstalled, install } = usePWAInstall();
@@ -49,6 +61,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinMessage, setPinMessage] = useState<{ text: string; isError: boolean } | null>(null);
+
+  // Master recovery password state
+  const [newMasterPassword, setNewMasterPassword] = useState('');
+  const [confirmMasterPassword, setConfirmMasterPassword] = useState('');
+  const [masterMessage, setMasterMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
   // Status message
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -74,6 +91,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConfirmPin('');
     setPinMessage({ text: `Passcode successfully updated to ${newPin}!`, isError: false });
     showToast('PIN passcode updated successfully!');
+  };
+
+  const handleMasterPasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newMasterPassword.length < 4) {
+      setMasterMessage({ text: 'Master Password must be at least 4 characters long', isError: true });
+      return;
+    }
+    if (newMasterPassword !== confirmMasterPassword) {
+      setMasterMessage({ text: 'Passwords do not match. Please re-enter identical password', isError: true });
+      return;
+    }
+
+    onUpdateSettings({ masterPassword: newMasterPassword });
+    setNewMasterPassword('');
+    setConfirmMasterPassword('');
+    setMasterMessage({ text: 'Master Emergency Password updated successfully!', isError: false });
+    showToast('Master Recovery Password saved!');
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -116,8 +151,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-0 sm:p-4">
-      <div className="w-full max-w-lg app-card rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+      <div className="w-full max-w-lg app-card rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -275,6 +310,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </form>
             )}
+          </div>
+
+          {/* Section 1B: Master Recovery Password */}
+          <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-emerald-500" />
+                Master Emergency Recovery Password
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                If you ever forget your 4-digit PIN, use this master password on the lock screen to instantly gain access. Current: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{settings.masterPassword ? '••••••••' : 'admin (Default)'}</span>
+              </p>
+            </div>
+
+            <form onSubmit={handleMasterPasswordSubmit} className="space-y-3 pt-1">
+              {masterMessage && (
+                <div
+                  className={`p-3 rounded-xl text-xs sm:text-sm flex items-center gap-2 ${
+                    masterMessage.isError
+                      ? 'bg-rose-50 border border-rose-200 text-rose-600'
+                      : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {masterMessage.isError ? <AlertCircle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+                  <span>{masterMessage.text}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    New Master Password
+                  </label>
+                  <input
+                    type="password"
+                    value={newMasterPassword}
+                    onChange={(e) => setNewMasterPassword(e.target.value)}
+                    placeholder="Min 4 characters"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Confirm Password
+                  </label>
+                  <input
+                    type="password"
+                    value={confirmMasterPassword}
+                    onChange={(e) => setConfirmMasterPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!newMasterPassword || !confirmMasterPassword}
+                className="btn-3d btn-3d-emerald w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>Save Master Recovery Password</span>
+              </button>
+            </form>
           </div>
 
           {/* Section 2: Data Wipe & Clean Slate */}
