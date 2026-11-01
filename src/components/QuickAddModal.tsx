@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, ArrowDownRight, ArrowUpRight, Calendar, Tag, FileText, CheckCircle2 } from 'lucide-react';
 import { Transaction, TransactionType, TransactionCategory, CurrencyCode } from '../types/finance';
 import { CATEGORY_LABELS, CURRENCY_SYMBOLS } from '../utils/formatters';
@@ -18,8 +18,6 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   editingTransaction,
   currency,
 }) => {
-  if (!isOpen) return null;
-
   const [type, setType] = useState<TransactionType>(editingTransaction?.type || 'expense');
   const [amount, setAmount] = useState<string>(editingTransaction ? String(editingTransaction.amount) : '');
   const [title, setTitle] = useState<string>(editingTransaction?.title || '');
@@ -31,6 +29,21 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   );
   const [notes, setNotes] = useState<string>(editingTransaction?.notes || '');
   const [error, setError] = useState<string>('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setType(editingTransaction?.type || 'expense');
+      setAmount(editingTransaction ? String(editingTransaction.amount) : '');
+      setTitle(editingTransaction?.title || '');
+      setCategory(
+        editingTransaction?.category ||
+          (editingTransaction?.type === 'income' ? 'salary' : 'rent')
+      );
+      setDate(editingTransaction?.date || new Date().toISOString().split('T')[0]);
+      setNotes(editingTransaction?.notes || '');
+      setError('');
+    }
+  }, [isOpen, editingTransaction]);
 
   const incomeCategories: TransactionCategory[] = [
     'salary',
@@ -88,6 +101,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
     onClose();
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-0 sm:p-4">

@@ -18,6 +18,8 @@ import {
   HelpCircle,
   X,
   ShieldAlert,
+  CalendarDays,
+  Clock,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -28,7 +30,13 @@ import {
   TransactionCategory,
   DeficitAuditEntry,
 } from '../types/finance';
-import { formatCurrency, formatFriendlyDate, getMonthlyDueStatus, CATEGORY_LABELS } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatFriendlyDate,
+  getMonthlyDueStatus,
+  CATEGORY_LABELS,
+  getLastWorkingDayOfMonth,
+} from '../utils/formatters';
 
 interface DashboardViewProps {
   transactions: Transaction[];
@@ -63,6 +71,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [fundingSource, setFundingSource] = useState<DeficitAuditEntry['fundingSource']>('savings');
   const [deficitExplanation, setDeficitExplanation] = useState('');
   const [dismissedDeficitMonth, setDismissedDeficitMonth] = useState<string | null>(null);
+  const [commitmentsFilter, setCommitmentsFilter] = useState<'pending' | 'all'>('pending');
   // Current month calculations
   const { totalIncome, totalExpense, netBalance, urgentDues } = useMemo(() => {
     const today = new Date();
@@ -92,7 +101,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     recurring.forEach((item) => {
       if (item.status === 'active') {
-        const due = getMonthlyDueStatus(item.dueDay, item.lastPaidDate);
+        const due = getMonthlyDueStatus(item.dueDay, item.lastPaidDate, item.isLastWorkingDay);
         if (due.status === 'overdue' || due.status === 'due_today' || due.status === 'due_soon') {
           urgent.push({
             id: item.id,
@@ -118,9 +127,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         );
         if (due.status === 'overdue' || due.status === 'due_today' || due.status === 'due_soon') {
           const interestAmount =
-            loan.ratePeriod === 'monthly'
-              ? (loan.remainingPrincipal * loan.interestRatePercent) / 100
-              : (loan.remainingPrincipal * loan.interestRatePercent) / 1200;
+            loan.currentMonthInterestOverride !== undefined
+              ? loan.currentMonthInterestOverride
+              : (loan.remainingPrincipal * loan.interestRatePercent) / 100;
 
           urgent.push({
             id: `loan-due-${loan.id}`,
@@ -147,6 +156,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       urgentDues: urgent,
     };
   }, [transactions, recurring, loans]);
+
+  // Full monthly expected timeline (Answers "How will I know what date is expected expense")
+  const allMonthlyCommitments = useMemo(() => {
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const currentMonth = today.getMonth(); // 0-indexed: 0..11
+    const currentMonthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+    const lwd = getLastWorkingDayOfMonth(currentYear, currentMonth);
+
+    const items: Array<{
+      id: string;
+      title: string;
+      amount: number;
+      dueDay: number;
+      dueDateStr: string;
+      type: 'expense' | 'income';
+      category: string;
+      isSalary?: boolean;
+      dueStatus: ReturnType<typeof getMonthlyDueStatus>;
+      rawItem?: RecurringItem;
+      loanItem?: LoanRecord;
+    }> = [];
+
+    recurring.forEach((item) => {
+      if (item.status === 'active') {
+        let actualDay = item.dueDay;
+        if (item.isLastWorkingDay) {
+          actualDay = lwd.dayNum;
+        }
+        const due = getMonthlyDueStatus(item.dueDay, item.lastPaidDate, item.isLastWorkingDay);
+        const isIncome =
+          item.category === 'salary' ||
+          item.category === 'freelance' ||
+          item.category === 'dividend';
+
+        items.push({
+          id: item.id,
+          title: item.title,
+          amount: item.amount,
+          dueDay: actualDay,
+          dueDateStr: due.dueDateStr,
+          type: isIncome ? 'income' : 'expense',
+          category: item.category,
+          isSalary: item.isLastWorkingDay || item.category === 'salary',
+          dueStatus: due,
+          rawItem: item,
+        });
+      }
+    });
+
+    loans.forEach((loan) => {
+      if (loan.status === 'active') {
+        const hasPaidThisMonth = loan.repaymentHistory.some(
+          (r) => r.type === 'interest' && r.date.startsWith(currentMonthPrefix)
+        );
+        const due = getMonthlyDueStatus(
+          loan.monthlyInterestDueDay,
+          hasPaidThisMonth ? `${currentMonthPrefix}-01` : undefined
+        );
+        const interestAmount =
+          loan.currentMonthInterestOverride !== undefined
+            ? loan.currentMonthInterestOverride
+            : (loan.remainingPrincipal * loan.interestRatePercent) / 100;
+
+        items.push({
+          id: `loan-${loan.id}`,
+          title: `Interest from ${loan.borrowerName}`,
+          amount: interestAmount,
+          dueDay: loan.monthlyInterestDueDay,
+          dueDateStr: due.dueDateStr,
+          type: 'income',
+          category: 'loan_interest',
+          dueStatus: due,
+          loanItem: loan,
+        });
+      }
+    });
+
+    items.sort((a, b) => a.dueDay - b.dueDay);
+    return items;
+  }, [recurring, loans]);
 
   const currentMonthKey = `${new Date().getFullYear()}-${String(
     new Date().getMonth() + 1
@@ -283,6 +373,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 : formatCurrency(totalExpense, currency, { compact: true })}
             </div>
           </div>
+        </div>
+
+        {/* Quick Direct Jump to Financial Calendar & Bills */}
+        <div className="pt-3.5 mt-3.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onNavigateToTab('calendar')}
+              className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-bold flex items-center gap-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition"
+              title="Open full interactive financial calendar"
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>Financial Calendar</span>
+            </button>
+            <button
+              onClick={() => onNavigateToTab('bills')}
+              className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Bills & Dues</span>
+            </button>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {allMonthlyCommitments.length} commitments this cycle
+          </span>
         </div>
       </div>
 
@@ -525,6 +639,178 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Expected Expenses & Commitments Schedule (Answers "How will I know what date is expected expense") */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1 flex-wrap gap-2">
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>Expected Expenses & Dues Schedule</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Exact calendar dates when each bill, loan due, or salary credit is expected
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-xs font-semibold">
+              <button
+                onClick={() => setCommitmentsFilter('pending')}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  commitmentsFilter === 'pending'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                Pending Dues
+              </button>
+              <button
+                onClick={() => setCommitmentsFilter('all')}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  commitmentsFilter === 'all'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500'
+                }`}
+              >
+                All Month
+              </button>
+            </div>
+
+            <button
+              onClick={() => onNavigateToTab('calendar')}
+              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 transition"
+            >
+              <span>Full Calendar</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {allMonthlyCommitments.length === 0 ? (
+          <div className="app-card p-6 rounded-2xl text-center text-slate-500 text-xs">
+            No recurring bills or loan interest commitments scheduled for this month yet.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {allMonthlyCommitments
+              .filter((c) => {
+                if (commitmentsFilter === 'pending') {
+                  return c.dueStatus.status !== 'paid';
+                }
+                return true;
+              })
+              .map((item) => {
+                const isPaid = item.dueStatus.status === 'paid';
+                const isOverdue = item.dueStatus.status === 'overdue';
+                const isToday = item.dueStatus.status === 'due_today';
+
+                return (
+                  <div
+                    key={`dash-comm-${item.id}`}
+                    className={`app-card p-3.5 sm:p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                      isPaid
+                        ? 'border-emerald-200/60 dark:border-emerald-500/20 bg-emerald-50/40 dark:bg-emerald-950/10'
+                        : isOverdue
+                        ? 'border-rose-300 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-950/20'
+                        : isToday
+                        ? 'border-amber-300 dark:border-amber-500/30 bg-amber-50/60 dark:bg-amber-950/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {/* Date Chip */}
+                      <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center shrink-0 shadow-xs">
+                        <span className="text-[10px] uppercase font-bold text-slate-500">
+                          {new Date(item.dueDateStr + 'T00:00:00').toLocaleDateString('en-US', {
+                            month: 'short',
+                          })}
+                        </span>
+                        <span className="text-sm font-extrabold font-mono text-slate-900 dark:text-white leading-none">
+                          {item.dueDay}
+                        </span>
+                      </div>
+
+                      <div className="truncate">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                          <span>{item.title}</span>
+                          {item.isSalary && (
+                            <span className="text-[10px] bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-1.5 py-0.2 rounded font-semibold">
+                              Last Working Day
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
+                          <span
+                            className={
+                              item.type === 'expense'
+                                ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                : 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                            }
+                          >
+                            {item.type === 'expense' ? 'Scheduled Expense' : 'Scheduled Inflow'}
+                          </span>
+                          <span>·</span>
+                          <span
+                            className={`font-semibold ${
+                              isPaid
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : isOverdue
+                                ? 'text-rose-600 dark:text-rose-400 font-bold'
+                                : isToday
+                                ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {isPaid
+                              ? '✓ Paid for this month'
+                              : isOverdue
+                              ? `Overdue by ${item.dueStatus.daysDiff}d`
+                              : isToday
+                              ? 'Due Today!'
+                              : `Due in ${item.dueStatus.daysDiff}d`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <div
+                          className={`text-sm sm:text-base font-mono font-bold ${
+                            item.type === 'income'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {isPrivacyMode
+                            ? '••••'
+                            : `${item.type === 'income' ? '+' : '-'}${formatCurrency(
+                                item.amount,
+                                currency
+                              )}`}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {formatFriendlyDate(item.dueDateStr)}
+                        </div>
+                      </div>
+
+                      {!isPaid && item.rawItem && (
+                        <button
+                          onClick={() => handlePayClick(item.rawItem!)}
+                          className="btn-3d btn-3d-emerald px-3 py-1.5 rounded-xl text-xs font-bold"
+                          title="Mark this bill as paid"
+                        >
+                          Pay
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
+      </div>
 
       {/* Date-wise Recent Transactions Stream */}
       <div className="space-y-3">

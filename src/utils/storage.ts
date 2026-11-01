@@ -83,6 +83,78 @@ export function wipeAllDataPermanently(): void {
   localStorage.setItem(KEYS.INITIALIZED, 'true');
 }
 
+// Optional Demo Seed (Used only if user explicitly clicks "Load Sample Demo Data" in Settings)
+export function resetToSeedDemo(): void {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+
+  const demoRecurring: RecurringItem[] = [
+    {
+      id: 'rec-demo-salary',
+      title: 'Primary Salary Credit',
+      type: 'income',
+      category: 'salary',
+      amount: 150000,
+      frequency: 'monthly',
+      dueDay: 30,
+      isLastWorkingDay: true,
+      autoReminderDays: 2,
+      billingEntity: 'Employer Direct Deposit',
+      status: 'active',
+      notes: 'Credits on last working day (Mon-Sat, Sun rolls to Sat)',
+    },
+    {
+      id: 'rec-demo-rent',
+      title: 'Apartment Rent',
+      type: 'expense',
+      category: 'rent',
+      amount: 28000,
+      frequency: 'monthly',
+      dueDay: 5,
+      autoReminderDays: 3,
+      billingEntity: 'Landlord',
+      status: 'active',
+    },
+  ];
+
+  const demoLoans: LoanRecord[] = [
+    {
+      id: 'loan-demo-1',
+      borrowerName: 'Vikram Malhotra',
+      phone: '+91 98450 12345',
+      principalAmount: 200000,
+      remainingPrincipal: 200000,
+      interestRatePercent: 2.0,
+      monthlyInterestDueDay: 7,
+      recurring: true,
+      startDate: `${year}-${month}-01`,
+      status: 'active',
+      repaymentHistory: [],
+      notes: 'Promissory note signed, interest paid monthly via UPI',
+    },
+  ];
+
+  const demoTransactions: Transaction[] = [
+    {
+      id: 'tx-demo-1',
+      type: 'income',
+      category: 'salary',
+      title: 'Salary Deposit (Last Working Day)',
+      amount: 150000,
+      date: `${year}-${month}-01`,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+
+  saveToStorage(KEYS.RECURRING, demoRecurring);
+  saveToStorage(KEYS.LOANS, demoLoans);
+  saveToStorage(KEYS.TRANSACTIONS, demoTransactions);
+  saveToStorage(KEYS.DIVIDENDS, []);
+  saveToStorage(KEYS.NOTES, []);
+  localStorage.setItem(KEYS.INITIALIZED, 'true');
+}
+
 // Full Export JSON
 export function exportFullBackup(): void {
   const data = {

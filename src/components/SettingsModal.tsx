@@ -52,8 +52,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -149,6 +147,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onDataRestored();
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
@@ -512,27 +512,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 5: PWA Status */}
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
+          {/* Section 5: Android APK & PWA Native Installation */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-3">
             <div className="flex items-center justify-between text-xs sm:text-sm">
-              <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5 font-medium">
-                <Smartphone className="w-4 h-4 text-cyan-600" />
-                PWA Application Status
+              <span className="text-slate-800 dark:text-slate-200 flex items-center gap-2 font-bold">
+                <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                Android Installation & APK
               </span>
-              <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-                {isInstalled ? 'Installed App' : 'Browser Mode'}
+              <span className="font-mono text-xs px-2 py-0.5 rounded-md font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
+                {isInstalled ? 'Installed as App' : 'WebAPK Ready'}
               </span>
             </div>
 
-            {isInstallable && (
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <strong>Native Android WebAPK:</strong> Android (via Chrome, Brave, Samsung Internet) automatically packages FinFlow into an official native Android app (WebAPK) that sits in your app launcher with full offline storage and no browser address bar.
+            </p>
+
+            {isInstallable ? (
               <button
                 onClick={install}
-                className="btn-3d btn-3d-cyan w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
+                className="btn-3d btn-3d-emerald w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
-                <span>Install FinFlow to Device</span>
+                <span>Install Native App Now</span>
               </button>
+            ) : (
+              <div className="bg-white dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+                <span className="font-bold text-slate-900 dark:text-white block">
+                  To Install on Android Phone:
+                </span>
+                <ol className="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-400">
+                  <li>Open FinFlow in Chrome or your mobile browser.</li>
+                  <li>Tap the browser menu (<strong>⋮</strong> three dots at top-right).</li>
+                  <li>Tap <strong className="text-emerald-600 dark:text-emerald-400">"Install app"</strong> or <strong className="text-emerald-600 dark:text-emerald-400">"Add to Home Screen"</strong>.</li>
+                  <li>Android will generate the app icon in your home screen and app drawer.</li>
+                </ol>
+              </div>
             )}
+
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-700/60">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                Want a standalone <strong className="text-slate-800 dark:text-slate-200">.apk</strong> file for sideloading or Play Store?
+              </span>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Visit <strong className="text-cyan-600 dark:text-cyan-400">PWABuilder.com</strong>, paste the app URL, and click "Package for Android" to download a compiled signed <code className="bg-slate-200 dark:bg-slate-700 px-1 py-0.5 rounded text-[10px]">.apk</code> file.
+              </p>
+            </div>
           </div>
         </div>
       </div>

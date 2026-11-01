@@ -499,6 +499,7 @@ export default function App() {
             }}
             onEditTransaction={handleEditTransaction}
             onDeleteTransaction={handleDeleteTransaction}
+            onMarkRecurringPaid={handleMarkRecurringPaid}
           />
         )}
       </main>
