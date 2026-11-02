@@ -54,7 +54,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             activeTab === 'bills'
               ? 'Add Recurring Bill or Salary'
               : activeTab === 'loans'
-              ? 'Add Peer Loan or Dividend'
+              ? 'Add Loan, Borrowed Debt, or Dividend'
               : activeTab === 'vault'
               ? 'Upload Emergency Document'
               : activeTab === 'notes'
@@ -183,7 +183,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              Lending
+              Lend & Debt
             </span>
             {activeTab === 'loans' && (
               <span className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-cyan-500 shadow-[0_0_8px_#06B6D4]" />

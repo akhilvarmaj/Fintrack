@@ -25,12 +25,15 @@ import {
   Pencil,
   ArrowRight,
   ShieldCheck,
+  ArrowDownLeft,
+  Receipt,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
   Transaction,
   RecurringItem,
   LoanRecord,
+  DebtRecord,
   CurrencyCode,
   TransactionCategory,
   DeficitAuditEntry,
@@ -51,6 +54,7 @@ interface DashboardViewProps {
   transactions: Transaction[];
   recurring: RecurringItem[];
   loans: LoanRecord[];
+  debts?: DebtRecord[];
   deficits?: DeficitAuditEntry[];
   currency: CurrencyCode;
   isPrivacyMode: boolean;
@@ -66,6 +70,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   transactions,
   recurring,
   loans,
+  debts = [],
   deficits = [],
   currency,
   isPrivacyMode,
@@ -180,8 +185,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       title: string;
       amount: number;
       dueStatus: ReturnType<typeof getMonthlyDueStatus>;
-      type: 'recurring' | 'loan_interest';
-      rawItem: RecurringItem | LoanRecord;
+      type: 'recurring' | 'loan_interest' | 'debt_repayment';
+      rawItem: RecurringItem | LoanRecord | DebtRecord;
     }> = [];
 
     recurring.forEach((item) => {
@@ -227,6 +232,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     });
 
+    // Scan Debts (Money Borrowed) for Urgent Repayment & Overdue Warnings
+    debts.forEach((debt) => {
+      if (debt.status !== 'settled' && debt.remainingBalance > 0) {
+        const todayMs = new Date(today.toISOString().split('T')[0]).getTime();
+        const dueMs = new Date(debt.dueDate).getTime();
+        const daysDiff = Math.round((dueMs - todayMs) / (1000 * 60 * 60 * 24));
+        const isOverdue = daysDiff < 0;
+        const isTodayDue = daysDiff === 0;
+        const isDueSoon = daysDiff > 0 && daysDiff <= 3;
+
+        if (isOverdue || isTodayDue || isDueSoon) {
+          urgent.push({
+            id: `urgent-debt-${debt.id}`,
+            title: `Return to ${debt.lenderName}`,
+            amount: debt.remainingBalance,
+            dueStatus: {
+              status: isOverdue ? 'overdue' : isTodayDue ? 'due_today' : 'due_soon',
+              daysDiff,
+              dueDateStr: debt.dueDate,
+            },
+            type: 'debt_repayment',
+            rawItem: debt,
+          });
+        }
+      }
+    });
+
     urgent.sort((a, b) => {
       if (a.dueStatus.status === 'overdue' && b.dueStatus.status !== 'overdue') return -1;
       if (b.dueStatus.status === 'overdue' && a.dueStatus.status !== 'overdue') return 1;
@@ -241,8 +273,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       dueDateStr: string;
       dueDay: number;
       daysDiff: number;
-      type: 'recurring' | 'loan_interest';
-      rawItem: RecurringItem | LoanRecord;
+      type: 'recurring' | 'loan_interest' | 'debt_repayment';
+      rawItem: RecurringItem | LoanRecord | DebtRecord;
     }> = [];
 
     const windowDates: string[] = [];
@@ -270,6 +302,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     });
 
+    debts.forEach((debt) => {
+      if (debt.status !== 'settled' && debt.remainingBalance > 0) {
+        const todayMs = new Date(today.toISOString().split('T')[0]).getTime();
+        const dueMs = new Date(debt.dueDate).getTime();
+        const daysDiff = Math.round((dueMs - todayMs) / (1000 * 60 * 60 * 24));
+        if (windowDates.includes(debt.dueDate) || debt.dueDate < windowDates[0]) {
+          next3DaysDues.push({
+            id: `3day-debt-${debt.id}`,
+            title: `Debt Return: ${debt.lenderName}`,
+            amount: debt.remainingBalance,
+            dueDateStr: debt.dueDate,
+            dueDay: new Date(debt.dueDate).getDate(),
+            daysDiff,
+            type: 'debt_repayment',
+            rawItem: debt,
+          });
+        }
+      }
+    });
+
     const total3DayDeductions = next3DaysDues.reduce((s, d) => s + d.amount, 0);
     const hasLiquidityShortfall =
       total3DayDeductions > 0 && total3DayDeductions > Math.max(0, netLiquidBalance);
@@ -290,7 +342,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       hasLiquidityShortfall,
       liquidityShortfallDeficit,
     };
-  }, [transactions, recurring, loans, openingBalancesVersion]);
+  }, [transactions, recurring, loans, debts, openingBalancesVersion]);
 
   // Full monthly expected timeline (Answers "How will I know what date is expected expense")
   const allMonthlyCommitments = useMemo(() => {
@@ -312,6 +364,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       dueStatus: ReturnType<typeof getMonthlyDueStatus>;
       rawItem?: RecurringItem;
       loanItem?: LoanRecord;
+      debtItem?: DebtRecord;
     }> = [];
 
     recurring.forEach((item) => {
@@ -369,9 +422,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     });
 
+    // Map Debts (Money Borrowed that must be returned this month or overdue)
+    debts.forEach((debt) => {
+      if (debt.status !== 'settled' && debt.remainingBalance > 0) {
+        if (debt.dueDate.startsWith(currentMonthPrefix) || debt.dueDate < currentMonthPrefix) {
+          const diffMs = new Date(debt.dueDate).getTime() - today.getTime();
+          const daysDiff = Math.round(diffMs / (1000 * 60 * 60 * 24));
+          const isOverdue = daysDiff < 0;
+          const isToday = daysDiff === 0;
+
+          items.push({
+            id: `debt-${debt.id}`,
+            title: `Return to ${debt.lenderName}`,
+            amount: debt.remainingBalance,
+            dueDay: new Date(debt.dueDate).getDate(),
+            dueDateStr: debt.dueDate,
+            type: 'expense',
+            category: 'other',
+            dueStatus: {
+              status: isOverdue ? 'overdue' : isToday ? 'due_today' : 'due_soon',
+              daysDiff,
+              dueDateStr: debt.dueDate,
+            },
+            debtItem: debt,
+          });
+        }
+      }
+    });
+
     items.sort((a, b) => a.dueDay - b.dueDay);
     return items;
-  }, [recurring, loans]);
+  }, [recurring, loans, debts]);
 
   // Auto Trigger 72-Hour Liquidity Shortfall Warning Popup when funds are inadequate
   useEffect(() => {
@@ -803,6 +884,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       {dueItem.type === 'loan_interest' ? (
                         <HandCoins className="w-6 h-6" />
+                      ) : dueItem.type === 'debt_repayment' ? (
+                        <ArrowDownLeft className="w-6 h-6 text-rose-600 dark:text-rose-400" />
                       ) : (
                         <Zap className="w-6 h-6" />
                       )}
@@ -828,7 +911,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           }`}
                         >
                           {isOverdue
-                            ? `Overdue by ${dueItem.dueStatus.daysDiff}d`
+                            ? `Overdue by ${Math.abs(dueItem.dueStatus.daysDiff)}d`
                             : isToday
                             ? 'Due Today!'
                             : `Due in ${dueItem.dueStatus.daysDiff}d`}
@@ -844,6 +927,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Pay</span>
+                    </button>
+                  ) : dueItem.type === 'debt_repayment' ? (
+                    <button
+                      onClick={() => onNavigateToTab('loans')}
+                      className="btn-3d btn-3d-rose px-4 py-2.5 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1.5"
+                    >
+                      <Receipt className="w-4 h-4" />
+                      <span>Return</span>
                     </button>
                   ) : (
                     <button

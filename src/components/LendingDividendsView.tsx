@@ -10,13 +10,17 @@ import {
   X,
   Edit2,
   Trash2,
+  ArrowDownLeft,
+  Scale,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { LoanRecord, DividendRecord, CurrencyCode, LoanRepayment } from '../types/finance';
+import { LoanRecord, DividendRecord, CurrencyCode, LoanRepayment, DebtRecord, DebtRepayment } from '../types/finance';
 import { formatCurrency, formatFriendlyDate, getMonthlyDueStatus } from '../utils/formatters';
+import { DebtTrackerSection } from './DebtTrackerSection';
 
 interface LendingDividendsViewProps {
   loans: LoanRecord[];
+  debts?: DebtRecord[];
   dividends: DividendRecord[];
   currency: CurrencyCode;
   isPrivacyMode: boolean;
@@ -24,6 +28,10 @@ interface LendingDividendsViewProps {
   onUpdateLoan: (id: string, updates: Partial<LoanRecord>) => void;
   onDeleteLoan: (id: string) => void;
   onLogRepayment: (loanId: string, repayment: Omit<LoanRepayment, 'id'>) => void;
+  onAddDebt?: (debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>, syncToWallet?: boolean) => void;
+  onUpdateDebt?: (id: string, updates: Partial<DebtRecord>) => void;
+  onDeleteDebt?: (id: string) => void;
+  onLogDebtRepayment?: (debtId: string, repayment: Omit<DebtRepayment, 'id'>, syncToWallet?: boolean) => void;
   onAddDividend: (dividend: Omit<DividendRecord, 'id'>) => void;
   onDeleteDividend: (id: string) => void;
   externalAddTrigger?: number;
@@ -31,6 +39,7 @@ interface LendingDividendsViewProps {
 
 export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   loans,
+  debts = [],
   dividends,
   currency,
   isPrivacyMode,
@@ -38,11 +47,15 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   onUpdateLoan,
   onDeleteLoan,
   onLogRepayment,
+  onAddDebt,
+  onUpdateDebt,
+  onDeleteDebt,
+  onLogDebtRepayment,
   onAddDividend,
   onDeleteDividend,
   externalAddTrigger,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'loans' | 'dividends'>('loans');
+  const [activeSubTab, setActiveSubTab] = useState<'loans' | 'debts' | 'dividends'>('loans');
 
   // Modals
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
@@ -165,6 +178,22 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     setLoanError('');
     setIsLoanModalOpen(true);
   };
+
+  React.useEffect(() => {
+    if (externalAddTrigger && externalAddTrigger > 0) {
+      if (activeSubTab === 'loans') {
+        openNewLoanModal();
+      } else if (activeSubTab === 'dividends') {
+        setBusinessName('');
+        setInvestedCapital('');
+        setDividendAmount('');
+        setDividendPayoutDate(new Date().toISOString().split('T')[0]);
+        setDividendNotes('');
+        setDividendError('');
+        setIsDividendModalOpen(true);
+      }
+    }
+  }, [externalAddTrigger]);
 
   const openEditLoanModal = (loan: LoanRecord) => {
     setEditingLoan(loan);
@@ -311,6 +340,7 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
     setIsDividendModalOpen(false);
   };
 
+  const safeDebts = debts || [];
   const totalPrincipalOut = loans.reduce((sum, l) => sum + l.remainingPrincipal, 0);
   const totalMonthlyInterestExpected = loans.reduce((sum, l) => {
     if (l.status !== 'active') return sum;
@@ -322,30 +352,105 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
 
   const totalDividendsEarned = dividends.reduce((sum, d) => sum + d.dividendAmount, 0);
 
+  const totalDebtRemaining = safeDebts.reduce(
+    (sum, d) => sum + (d.status === 'settled' ? 0 : d.remainingBalance),
+    0
+  );
+  const netPersonalPosition = totalPrincipalOut - totalDebtRemaining;
+  const activeDebtsCount = safeDebts.filter(
+    (d) => d.remainingBalance > 0 && d.status !== 'settled'
+  ).length;
+
   return (
     <div className="space-y-4 pb-24 animate-fadeIn">
-      {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700/60">
+      {/* Net Personal Counterparty Position Card */}
+      <div className="app-card rounded-3xl p-5 border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white via-slate-50/50 to-slate-100/50 dark:from-slate-900 dark:via-slate-900/80 dark:to-slate-800/60 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Scale className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Net Personal Lending & Debt Position
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span
+                className={`text-2xl sm:text-3xl font-extrabold font-mono ${
+                  netPersonalPosition > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : netPersonalPosition < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {isPrivacyMode
+                  ? '••••••'
+                  : `${netPersonalPosition > 0 ? '+' : ''}${formatCurrency(netPersonalPosition, currency)}`}
+              </span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                {netPersonalPosition > 0
+                  ? 'Net Surplus (Owed to you)'
+                  : netPersonalPosition < 0
+                  ? 'Net Debt (You owe others)'
+                  : 'Balanced'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="p-2.5 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-100 dark:border-violet-900/40">
+              <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">
+                Money Lent (Asset)
+              </span>
+              <span className="font-mono font-bold text-violet-700 dark:text-violet-300 text-sm">
+                {isPrivacyMode ? '••••' : formatCurrency(totalPrincipalOut, currency)}
+              </span>
+            </div>
+            <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40">
+              <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-bold">
+                Money Borrowed (Debt)
+              </span>
+              <span className="font-mono font-bold text-rose-700 dark:text-rose-300 text-sm">
+                {isPrivacyMode ? '••••' : formatCurrency(totalDebtRemaining, currency)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-tab Switcher (3 Tabs) */}
+      <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-100 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700/60">
         <button
           onClick={() => setActiveSubTab('loans')}
-          className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+          className={`py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
             activeSubTab === 'loans'
               ? 'btn-3d btn-3d-violet'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
-          <HandCoins className="w-4 h-4" />
-          <span>Peer Lending ({loans.length})</span>
+          <HandCoins className="w-3.5 h-3.5" />
+          <span>Lent ({loans.length})</span>
+        </button>
+        <button
+          onClick={() => setActiveSubTab('debts')}
+          className={`py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+            activeSubTab === 'debts'
+              ? 'btn-3d btn-3d-rose'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+          }`}
+        >
+          <ArrowDownLeft className="w-3.5 h-3.5" />
+          <span>Borrowed ({activeDebtsCount})</span>
         </button>
         <button
           onClick={() => setActiveSubTab('dividends')}
-          className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+          className={`py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
             activeSubTab === 'dividends'
               ? 'btn-3d btn-3d-cyan'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
-          <TrendingUp className="w-4 h-4" />
+          <TrendingUp className="w-3.5 h-3.5" />
           <span>Dividends ({dividends.length})</span>
         </button>
       </div>
@@ -583,6 +688,17 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
             )}
           </div>
         </div>
+      ) : activeSubTab === 'debts' ? (
+        <DebtTrackerSection
+          debts={safeDebts}
+          currency={currency}
+          isPrivacyMode={isPrivacyMode}
+          onAddDebt={onAddDebt || (() => {})}
+          onUpdateDebt={onUpdateDebt || (() => {})}
+          onDeleteDebt={onDeleteDebt || (() => {})}
+          onLogDebtRepayment={onLogDebtRepayment || (() => {})}
+          externalAddTrigger={externalAddTrigger}
+        />
       ) : (
         /* Dividends Sub-tab */
         <div className="space-y-4">

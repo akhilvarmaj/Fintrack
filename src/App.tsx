@@ -10,6 +10,8 @@ import {
   AppSettings,
   CurrencyCode,
   LoanRepayment,
+  DebtRecord,
+  DebtRepayment,
 } from './types/finance';
 import {
   loadFromStorage,
@@ -72,6 +74,10 @@ export default function App() {
 
   const [loans, setLoans] = useState<LoanRecord[]>(() =>
     loadFromStorage<LoanRecord[]>(KEYS.LOANS, [])
+  );
+
+  const [debts, setDebts] = useState<DebtRecord[]>(() =>
+    loadFromStorage<DebtRecord[]>(KEYS.DEBTS, [])
   );
 
   const [dividends, setDividends] = useState<DividendRecord[]>(() =>
@@ -150,6 +156,11 @@ export default function App() {
   const updateLoans = (next: LoanRecord[]) => {
     setLoans(next);
     saveToStorage(KEYS.LOANS, next);
+  };
+
+  const updateDebts = (next: DebtRecord[]) => {
+    setDebts(next);
+    saveToStorage(KEYS.DEBTS, next);
   };
 
   const updateDividends = (next: DividendRecord[]) => {
@@ -303,6 +314,82 @@ export default function App() {
     updateTransactions([newTx, ...transactions]);
   };
 
+  // 3b. Debt Handlers (Money Borrowed from others)
+  const handleAddDebt = (
+    debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>,
+    syncToWallet?: boolean
+  ) => {
+    const newDebt: DebtRecord = {
+      ...debt,
+      id: `debt-${Date.now()}`,
+      repaymentHistory: [],
+    };
+    updateDebts([...debts, newDebt]);
+
+    if (syncToWallet) {
+      const newTx: Transaction = {
+        id: `tx-debt-${Date.now()}`,
+        type: 'income',
+        category: 'other',
+        title: `Borrowed from ${debt.lenderName}`,
+        amount: debt.principalAmount,
+        date: debt.borrowDate,
+        notes: debt.notes || `Money borrowed from ${debt.lenderName}`,
+        createdAt: new Date().toISOString(),
+      };
+      updateTransactions([newTx, ...transactions]);
+    }
+  };
+
+  const handleUpdateDebt = (id: string, updates: Partial<DebtRecord>) => {
+    updateDebts(debts.map((d) => (d.id === id ? { ...d, ...updates } : d)));
+  };
+
+  const handleDeleteDebt = (id: string) => {
+    updateDebts(debts.filter((d) => d.id !== id));
+  };
+
+  const handleLogDebtRepayment = (
+    debtId: string,
+    repayment: Omit<DebtRepayment, 'id'>,
+    syncToWallet?: boolean
+  ) => {
+    const debt = debts.find((d) => d.id === debtId);
+    if (!debt) return;
+
+    const repId = `rep-debt-${Date.now()}`;
+    const newRepayment: DebtRepayment = { ...repayment, id: repId };
+    const newRemaining = Math.max(0, debt.remainingBalance - repayment.amount);
+    const isSettled = newRemaining === 0;
+
+    updateDebts(
+      debts.map((d) =>
+        d.id === debtId
+          ? {
+              ...d,
+              remainingBalance: newRemaining,
+              status: isSettled ? 'settled' : d.status,
+              repaymentHistory: [newRepayment, ...d.repaymentHistory],
+            }
+          : d
+      )
+    );
+
+    if (syncToWallet) {
+      const newTx: Transaction = {
+        id: `tx-repay-${Date.now()}`,
+        type: 'expense',
+        category: 'other',
+        title: `Returned to ${debt.lenderName}`,
+        amount: repayment.amount,
+        date: repayment.date,
+        notes: repayment.notes || `Repayment for borrowed debt to ${debt.lenderName}`,
+        createdAt: new Date().toISOString(),
+      };
+      updateTransactions([newTx, ...transactions]);
+    }
+  };
+
   // 4. Dividend Handlers
   const handleAddDividend = (div: Omit<DividendRecord, 'id'>) => {
     const newDivId = `div-${Date.now()}`;
@@ -438,6 +525,7 @@ export default function App() {
             transactions={transactions}
             recurring={recurring}
             loans={loans}
+            debts={debts}
             deficits={deficits}
             currency={settings.currency}
             isPrivacyMode={settings.isPrivacyMode}
@@ -470,6 +558,7 @@ export default function App() {
         {activeTab === 'loans' && (
           <LendingDividendsView
             loans={loans}
+            debts={debts}
             dividends={dividends}
             currency={settings.currency}
             isPrivacyMode={settings.isPrivacyMode}
@@ -477,6 +566,10 @@ export default function App() {
             onUpdateLoan={handleUpdateLoan}
             onDeleteLoan={handleDeleteLoan}
             onLogRepayment={handleLogRepayment}
+            onAddDebt={handleAddDebt}
+            onUpdateDebt={handleUpdateDebt}
+            onDeleteDebt={handleDeleteDebt}
+            onLogDebtRepayment={handleLogDebtRepayment}
             onAddDividend={handleAddDividend}
             onDeleteDividend={handleDeleteDividend}
             externalAddTrigger={externalAddTrigger}
@@ -509,6 +602,7 @@ export default function App() {
             transactions={transactions}
             recurring={recurring}
             loans={loans}
+            debts={debts}
             currency={settings.currency}
             isPrivacyMode={settings.isPrivacyMode}
             onOpenQuickAddWithDate={(date) => {

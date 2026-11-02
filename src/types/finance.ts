@@ -94,6 +94,28 @@ export interface DividendRecord {
   notes?: string;
 }
 
+export interface DebtRepayment {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+  paymentMode?: 'cash' | 'bank_transfer' | 'upi' | 'other';
+  notes?: string;
+}
+
+export interface DebtRecord {
+  id: string;
+  lenderName: string; // Who you borrowed money from
+  phone?: string;
+  principalAmount: number; // Total amount borrowed
+  remainingBalance: number; // Balance left to return
+  borrowDate: string; // YYYY-MM-DD
+  dueDate: string; // Agreed return date YYYY-MM-DD
+  interestRatePercent?: number; // Optional interest (default 0 for personal loans)
+  status: 'active' | 'settled' | 'overdue';
+  notes?: string;
+  repaymentHistory: DebtRepayment[];
+}
+
 export type NoteStatus = 'todo' | 'in_progress' | 'settled';
 export type NotePriority = 'low' | 'medium' | 'high';
 

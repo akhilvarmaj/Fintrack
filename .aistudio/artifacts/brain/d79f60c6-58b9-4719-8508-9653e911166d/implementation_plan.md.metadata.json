@@ -1,6 +1,6 @@
 {
-  "summary":  "Revised implementation plan adding the Previous Month Cash Rollover & Opening Balance Engine, allowing surplus/leftover cash from the prior month to carry forward into the current month alongside month-end salary credits, with automatic calculation and manual reconciliation options.",
-  "updatedAt":  "2026-11-02T04:46:05.036846683Z",
+  "summary":  "Comprehensive implementation plan for the Personal Debt (Money Borrowed) tracking system with lender details, borrow dates, return dates, payment history, reminder banners, calendar integration, 72-hour liquidity guard inclusion, and a Net Debt vs Lent summary.",
+  "updatedAt":  "2026-11-02T07:05:35.002889305Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

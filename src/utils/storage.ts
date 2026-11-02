@@ -7,6 +7,7 @@ import {
   VaultDocument,
   DeficitAuditEntry,
   AppSettings,
+  DebtRecord,
 } from '../types/finance';
 import {
   getAllVaultDocuments,
@@ -18,6 +19,7 @@ const KEYS = {
   TRANSACTIONS: 'finflow_transactions_v3',
   RECURRING: 'finflow_recurring_v3',
   LOANS: 'finflow_loans_v3',
+  DEBTS: 'finflow_debts_v3',
   DIVIDENDS: 'finflow_dividends_v3',
   NOTES: 'finflow_notes_v3',
   VAULT: 'finflow_vault_v3',
@@ -74,6 +76,7 @@ export function initializeFinFlowStorage() {
     saveToStorage(KEYS.TRANSACTIONS, []);
     saveToStorage(KEYS.RECURRING, []);
     saveToStorage(KEYS.LOANS, []);
+    saveToStorage(KEYS.DEBTS, []);
     saveToStorage(KEYS.DIVIDENDS, []);
     saveToStorage(KEYS.NOTES, []);
     saveToStorage(KEYS.VAULT, []);
@@ -94,6 +97,7 @@ export function wipeAllDataPermanently(): void {
   saveToStorage(KEYS.TRANSACTIONS, []);
   saveToStorage(KEYS.RECURRING, []);
   saveToStorage(KEYS.LOANS, []);
+  saveToStorage(KEYS.DEBTS, []);
   saveToStorage(KEYS.DIVIDENDS, []);
   saveToStorage(KEYS.NOTES, []);
   saveToStorage(KEYS.DEFICITS, []);
@@ -185,6 +189,7 @@ export async function exportFullBackup(): Promise<void> {
     transactions: loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, []),
     recurring: loadFromStorage<RecurringItem[]>(KEYS.RECURRING, []),
     loans: loadFromStorage<LoanRecord[]>(KEYS.LOANS, []),
+    debts: loadFromStorage<DebtRecord[]>(KEYS.DEBTS, []),
     dividends: loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, []),
     notes: loadFromStorage<FinancialNote[]>(KEYS.NOTES, []),
     vault: vaultDocs,
@@ -224,6 +229,7 @@ export async function importFullBackup(jsonContent: string): Promise<{
     let txCount = 0;
     let recCount = 0;
     let loanCount = 0;
+    let debtCount = 0;
     let divCount = 0;
     let noteCount = 0;
     let vaultCount = 0;
@@ -261,6 +267,19 @@ export async function importFullBackup(jsonContent: string): Promise<{
     if (loanList) {
       saveToStorage(KEYS.LOANS, loanList);
       loanCount = loanList.length;
+    }
+
+    // 3b. Debts / Borrowings (support 'debts', 'borrowed', 'borrowings')
+    const debtList = Array.isArray(parsed.debts)
+      ? parsed.debts
+      : Array.isArray(parsed.borrowed)
+      ? parsed.borrowed
+      : Array.isArray(parsed.borrowings)
+      ? parsed.borrowings
+      : null;
+    if (debtList) {
+      saveToStorage(KEYS.DEBTS, debtList);
+      debtCount = debtList.length;
     }
 
     // 4. Dividends
@@ -321,7 +340,7 @@ export async function importFullBackup(jsonContent: string): Promise<{
 
     return {
       success: true,
-      summary: `Restored ${txCount} transactions, ${recCount} recurring dues, ${loanCount} loans, ${divCount} dividends, ${noteCount} notes/tasks, and ${vaultCount} vault files.`,
+      summary: `Restored ${txCount} transactions, ${recCount} recurring dues, ${loanCount} loans lent, ${debtCount} debts borrowed, ${divCount} dividends, ${noteCount} notes/tasks, and ${vaultCount} vault files.`,
     };
   } catch (err: any) {
     console.error('Import error:', err);

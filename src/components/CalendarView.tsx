@@ -15,9 +15,10 @@ import {
   AlertTriangle,
   Briefcase,
   Check,
+  ArrowDownLeft,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { Transaction, RecurringItem, LoanRecord, CurrencyCode } from '../types/finance';
+import { Transaction, RecurringItem, LoanRecord, DebtRecord, CurrencyCode } from '../types/finance';
 import {
   formatCurrency,
   formatFriendlyDate,
@@ -30,6 +31,7 @@ interface CalendarViewProps {
   transactions: Transaction[];
   recurring: RecurringItem[];
   loans: LoanRecord[];
+  debts?: DebtRecord[];
   currency: CurrencyCode;
   isPrivacyMode: boolean;
   onOpenQuickAddWithDate: (date: string) => void;
@@ -42,6 +44,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   transactions,
   recurring,
   loans,
+  debts = [],
   currency,
   isPrivacyMode,
   onOpenQuickAddWithDate,
@@ -84,6 +87,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         transactions: Transaction[];
         scheduledBills: RecurringItem[];
         scheduledLoanInterest: LoanRecord[];
+        scheduledDebts: DebtRecord[];
         totalScheduledExpense: number;
         totalScheduledInflow: number;
       }
@@ -98,6 +102,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           transactions: [],
           scheduledBills: [],
           scheduledLoanInterest: [],
+          scheduledDebts: [],
           totalScheduledExpense: 0,
           totalScheduledInflow: 0,
         };
@@ -128,6 +133,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             transactions: [],
             scheduledBills: [],
             scheduledLoanInterest: [],
+            scheduledDebts: [],
             totalScheduledExpense: 0,
             totalScheduledInflow: 0,
           };
@@ -154,6 +160,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             transactions: [],
             scheduledBills: [],
             scheduledLoanInterest: [],
+            scheduledDebts: [],
             totalScheduledExpense: 0,
             totalScheduledInflow: 0,
           };
@@ -166,8 +173,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
     });
 
+    // 4. Map scheduled debts (money borrowed that must be returned)
+    debts.forEach((debt) => {
+      if (debt.status !== 'settled' && debt.remainingBalance > 0) {
+        const dateKey = debt.dueDate;
+        if (!map[dateKey]) {
+          map[dateKey] = {
+            inflow: 0,
+            outflow: 0,
+            transactions: [],
+            scheduledBills: [],
+            scheduledLoanInterest: [],
+            scheduledDebts: [],
+            totalScheduledExpense: 0,
+            totalScheduledInflow: 0,
+          };
+        }
+        map[dateKey].scheduledDebts.push(debt);
+        map[dateKey].totalScheduledExpense += debt.remainingBalance;
+      }
+    });
+
     return map;
-  }, [transactions, recurring, loans, year, month, lastWorkingDay]);
+  }, [transactions, recurring, loans, debts, year, month, lastWorkingDay]);
 
   // All expected commitments sorted chronologically for this month
   const monthlyCommitmentsSchedule = useMemo(() => {
@@ -248,9 +276,35 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
     });
 
+    // Debts Due This Month
+    const currentMonthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+    debts.forEach((debt) => {
+      if (debt.status !== 'settled' && debt.remainingBalance > 0) {
+        if (debt.dueDate.startsWith(currentMonthPrefix) || debt.dueDate < currentMonthPrefix) {
+          const diffMs = new Date(debt.dueDate).getTime() - new Date().getTime();
+          const daysDiff = Math.round(diffMs / (1000 * 60 * 60 * 24));
+          list.push({
+            dateStr: debt.dueDate,
+            dayNum: new Date(debt.dueDate).getDate(),
+            title: `Return Debt: ${debt.lenderName}`,
+            amount: debt.remainingBalance,
+            type: 'expense',
+            category: 'other',
+            isSalary: false,
+            isPaidThisMonth: false,
+            dueStatus: {
+              status: daysDiff < 0 ? 'overdue' : daysDiff === 0 ? 'due_today' : 'due_soon',
+              daysDiff,
+              dueDateStr: debt.dueDate,
+            },
+          });
+        }
+      }
+    });
+
     list.sort((a, b) => a.dayNum - b.dayNum);
     return list;
-  }, [recurring, loans, year, month, lastWorkingDay]);
+  }, [recurring, loans, debts, year, month, lastWorkingDay]);
 
   // Monthly summary figures
   const monthTotals = useMemo(() => {
@@ -276,6 +330,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     transactions: [],
     scheduledBills: [],
     scheduledLoanInterest: [],
+    scheduledDebts: [],
     totalScheduledExpense: 0,
     totalScheduledInflow: 0,
   };
@@ -502,7 +557,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         {/* Expected Commitments on Selected Date */}
-        {(selectedDayData.scheduledBills.length > 0 || selectedDayData.scheduledLoanInterest.length > 0) && (
+        {(selectedDayData.scheduledBills.length > 0 ||
+          selectedDayData.scheduledLoanInterest.length > 0 ||
+          selectedDayData.scheduledDebts.length > 0) && (
           <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
             <span className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
               <Zap className="w-4 h-4" />
@@ -597,6 +654,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           (l.remainingPrincipal * l.interestRatePercent) / 100,
                         currency
                       )}
+                </span>
+              </div>
+            ))}
+
+            {selectedDayData.scheduledDebts.map((debt) => (
+              <div
+                key={`sched-debt-${debt.id}`}
+                className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 flex items-center justify-between text-sm"
+              >
+                <div className="flex items-center gap-3">
+                  <ArrowDownLeft className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                  <div>
+                    <span className="font-bold text-slate-900 dark:text-white block">
+                      Return to {debt.lenderName}
+                    </span>
+                    <span className="text-xs text-rose-700 dark:text-rose-400">
+                      Promised Debt Return Date (Borrowed on {formatFriendlyDate(debt.borrowDate)})
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                  -
+                  {isPrivacyMode
+                    ? '••••'
+                    : formatCurrency(debt.remainingBalance, currency)}
                 </span>
               </div>
             ))}
