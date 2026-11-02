@@ -26,13 +26,41 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   return (
     <>
-      {/* Floating 3D Quick Add Button */}
-      <div className="fixed bottom-20 right-4 sm:right-6 z-40">
+      {/* Floating 3D Context-Adaptive Quick Add Button */}
+      <div className="fixed bottom-20 right-4 sm:right-6 z-40 flex items-center gap-2">
         <button
           onClick={onOpenQuickAdd}
-          className="btn-3d btn-3d-emerald w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-transform"
-          aria-label="Quick Add Transaction"
-          title="Log New Income or Expense"
+          className={`btn-3d w-13 h-13 rounded-2xl flex items-center justify-center text-white shadow-2xl hover:scale-105 active:scale-95 transition-all ${
+            activeTab === 'bills'
+              ? 'btn-3d-amber'
+              : activeTab === 'loans'
+              ? 'btn-3d-cyan'
+              : activeTab === 'notes'
+              ? 'btn-3d-violet'
+              : 'btn-3d-emerald'
+          }`}
+          aria-label={
+            activeTab === 'bills'
+              ? 'Add Bill'
+              : activeTab === 'loans'
+              ? 'Add Loan'
+              : activeTab === 'vault'
+              ? 'Upload Document'
+              : activeTab === 'notes'
+              ? 'Add Task'
+              : 'Log Transaction'
+          }
+          title={
+            activeTab === 'bills'
+              ? 'Add Recurring Bill or Salary'
+              : activeTab === 'loans'
+              ? 'Add Peer Loan or Dividend'
+              : activeTab === 'vault'
+              ? 'Upload Emergency Document'
+              : activeTab === 'notes'
+              ? 'Create Daily Task or To-Do Checklist'
+              : 'Log Income or Expense'
+          }
         >
           <Plus className="w-7 h-7 stroke-[2.5]" />
         </button>

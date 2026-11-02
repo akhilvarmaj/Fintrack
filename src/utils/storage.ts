@@ -8,6 +8,11 @@ import {
   DeficitAuditEntry,
   AppSettings,
 } from '../types/finance';
+import {
+  getAllVaultDocuments,
+  saveMultipleVaultDocuments,
+  clearAllVaultDocuments,
+} from './vaultDb';
 
 const KEYS = {
   TRANSACTIONS: 'finflow_transactions_v3',
@@ -19,6 +24,7 @@ const KEYS = {
   DEFICITS: 'finflow_deficits_v3',
   SETTINGS: 'finflow_settings_v3',
   INITIALIZED: 'finflow_initialized_v3',
+  OPENING_BALANCES: 'finflow_opening_balances_v3',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -50,6 +56,17 @@ export function saveToStorage<T>(key: string, value: T): void {
   }
 }
 
+// Monthly Opening Balance overrides (e.g. { "2024-11": 5000 })
+export function getMonthlyOpeningBalances(): Record<string, number> {
+  return loadFromStorage<Record<string, number>>(KEYS.OPENING_BALANCES, {});
+}
+
+export function setMonthlyOpeningBalance(monthKey: string, amount: number): void {
+  const current = getMonthlyOpeningBalances();
+  current[monthKey] = amount;
+  saveToStorage(KEYS.OPENING_BALANCES, current);
+}
+
 // Clean Slate Initialization
 export function initializeFinFlowStorage() {
   const initialized = localStorage.getItem(KEYS.INITIALIZED);
@@ -62,6 +79,7 @@ export function initializeFinFlowStorage() {
     saveToStorage(KEYS.VAULT, []);
     saveToStorage(KEYS.DEFICITS, []);
     saveToStorage(KEYS.SETTINGS, DEFAULT_SETTINGS);
+    saveToStorage(KEYS.OPENING_BALANCES, {});
     localStorage.setItem(KEYS.INITIALIZED, 'true');
 
     // Wipe any legacy keys from older revisions
@@ -79,7 +97,8 @@ export function wipeAllDataPermanently(): void {
   saveToStorage(KEYS.DIVIDENDS, []);
   saveToStorage(KEYS.NOTES, []);
   saveToStorage(KEYS.DEFICITS, []);
-  // Keep vault intact or optionally wipe
+  saveToStorage(KEYS.OPENING_BALANCES, {});
+  clearAllVaultDocuments().catch(console.error);
   localStorage.setItem(KEYS.INITIALIZED, 'true');
 }
 
@@ -152,13 +171,15 @@ export function resetToSeedDemo(): void {
   saveToStorage(KEYS.TRANSACTIONS, demoTransactions);
   saveToStorage(KEYS.DIVIDENDS, []);
   saveToStorage(KEYS.NOTES, []);
+  saveToStorage(KEYS.OPENING_BALANCES, {});
   localStorage.setItem(KEYS.INITIALIZED, 'true');
 }
 
-// Full Export JSON
-export function exportFullBackup(): void {
+// Full Export JSON with IndexedDB Vault Files
+export async function exportFullBackup(): Promise<void> {
+  const vaultDocs = await getAllVaultDocuments();
   const data = {
-    version: '3.0',
+    version: '3.1',
     exportedAt: new Date().toISOString(),
     appName: 'FinFlow PWA',
     transactions: loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, []),
@@ -166,9 +187,10 @@ export function exportFullBackup(): void {
     loans: loadFromStorage<LoanRecord[]>(KEYS.LOANS, []),
     dividends: loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, []),
     notes: loadFromStorage<FinancialNote[]>(KEYS.NOTES, []),
-    vault: loadFromStorage<VaultDocument[]>(KEYS.VAULT, []),
+    vault: vaultDocs,
     deficits: loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, []),
     settings: loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS),
+    openingBalances: getMonthlyOpeningBalances(),
   };
 
   const jsonStr = JSON.stringify(data, null, 2);
@@ -184,43 +206,126 @@ export function exportFullBackup(): void {
   URL.revokeObjectURL(url);
 }
 
-// Import JSON Backup
-export function importFullBackup(jsonContent: string): { success: boolean; error?: string } {
+// Robust Multi-Version JSON Importer (Handles legacy exports, nested wrappers, and IndexedDB files)
+export async function importFullBackup(jsonContent: string): Promise<{
+  success: boolean;
+  error?: string;
+  summary?: string;
+}> {
   try {
-    const parsed = JSON.parse(jsonContent);
-    if (!parsed) {
-      return { success: false, error: 'Invalid backup file format.' };
+    let raw = JSON.parse(jsonContent);
+    if (!raw || typeof raw !== 'object') {
+      return { success: false, error: 'Invalid backup file format: file is empty or not JSON.' };
     }
 
-    if (Array.isArray(parsed.transactions)) {
-      saveToStorage(KEYS.TRANSACTIONS, parsed.transactions);
+    // Support nested data wrapper e.g. { data: { transactions: ... } } or legacy v1/v2 envelopes
+    const parsed = raw.data && typeof raw.data === 'object' ? raw.data : raw;
+
+    let txCount = 0;
+    let recCount = 0;
+    let loanCount = 0;
+    let divCount = 0;
+    let noteCount = 0;
+    let vaultCount = 0;
+
+    // 1. Transactions (support 'transactions' or 'txs')
+    const txList = Array.isArray(parsed.transactions)
+      ? parsed.transactions
+      : Array.isArray(parsed.txs)
+      ? parsed.txs
+      : null;
+    if (txList) {
+      saveToStorage(KEYS.TRANSACTIONS, txList);
+      txCount = txList.length;
     }
-    if (Array.isArray(parsed.recurring)) {
-      saveToStorage(KEYS.RECURRING, parsed.recurring);
+
+    // 2. Recurring Commitments (support 'recurring', 'reminders', 'bills')
+    const recList = Array.isArray(parsed.recurring)
+      ? parsed.recurring
+      : Array.isArray(parsed.reminders)
+      ? parsed.reminders
+      : Array.isArray(parsed.bills)
+      ? parsed.bills
+      : null;
+    if (recList) {
+      saveToStorage(KEYS.RECURRING, recList);
+      recCount = recList.length;
     }
-    if (Array.isArray(parsed.loans)) {
-      saveToStorage(KEYS.LOANS, parsed.loans);
+
+    // 3. Lending / Loans (support 'loans' or 'peerLoans')
+    const loanList = Array.isArray(parsed.loans)
+      ? parsed.loans
+      : Array.isArray(parsed.peerLoans)
+      ? parsed.peerLoans
+      : null;
+    if (loanList) {
+      saveToStorage(KEYS.LOANS, loanList);
+      loanCount = loanList.length;
     }
+
+    // 4. Dividends
     if (Array.isArray(parsed.dividends)) {
       saveToStorage(KEYS.DIVIDENDS, parsed.dividends);
+      divCount = parsed.dividends.length;
     }
-    if (Array.isArray(parsed.notes)) {
-      saveToStorage(KEYS.NOTES, parsed.notes);
+
+    // 5. Notes & Tasks (support 'notes', 'financialNotes', 'todos', 'tasks')
+    const noteList = Array.isArray(parsed.notes)
+      ? parsed.notes
+      : Array.isArray(parsed.financialNotes)
+      ? parsed.financialNotes
+      : Array.isArray(parsed.todos)
+      ? parsed.todos
+      : Array.isArray(parsed.tasks)
+      ? parsed.tasks
+      : null;
+    if (noteList) {
+      saveToStorage(KEYS.NOTES, noteList);
+      noteCount = noteList.length;
     }
-    if (Array.isArray(parsed.vault)) {
-      saveToStorage(KEYS.VAULT, parsed.vault);
+
+    // 6. Vault Documents (support 'vault', 'documents', 'vaultDocuments')
+    // CRITICAL: Save to IndexedDB to avoid localStorage QuotaExceededError!
+    const vaultList: VaultDocument[] = Array.isArray(parsed.vault)
+      ? parsed.vault
+      : Array.isArray(parsed.documents)
+      ? parsed.documents
+      : Array.isArray(parsed.vaultDocuments)
+      ? parsed.vaultDocuments
+      : [];
+    if (vaultList.length > 0) {
+      await saveMultipleVaultDocuments(vaultList);
+      vaultCount = vaultList.length;
+      // Also clear localStorage vault if legacy existed
+      localStorage.removeItem(KEYS.VAULT);
     }
+
+    // 7. Deficits
     if (Array.isArray(parsed.deficits)) {
       saveToStorage(KEYS.DEFICITS, parsed.deficits);
     }
+
+    // 8. Opening Balances
+    if (parsed.openingBalances && typeof parsed.openingBalances === 'object') {
+      saveToStorage(KEYS.OPENING_BALANCES, parsed.openingBalances);
+    } else if (parsed.monthlyOpeningBalances && typeof parsed.monthlyOpeningBalances === 'object') {
+      saveToStorage(KEYS.OPENING_BALANCES, parsed.monthlyOpeningBalances);
+    }
+
+    // 9. Settings
     if (parsed.settings && typeof parsed.settings === 'object') {
       saveToStorage(KEYS.SETTINGS, { ...DEFAULT_SETTINGS, ...parsed.settings });
     }
 
     localStorage.setItem(KEYS.INITIALIZED, 'true');
-    return { success: true };
+
+    return {
+      success: true,
+      summary: `Restored ${txCount} transactions, ${recCount} recurring dues, ${loanCount} loans, ${divCount} dividends, ${noteCount} notes/tasks, and ${vaultCount} vault files.`,
+    };
   } catch (err: any) {
-    return { success: false, error: err.message || 'Corrupt JSON file.' };
+    console.error('Import error:', err);
+    return { success: false, error: err.message || 'Corrupt or unreadable JSON file.' };
   }
 }
 

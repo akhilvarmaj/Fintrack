@@ -24,17 +24,26 @@ interface DocumentVaultViewProps {
   documents: VaultDocument[];
   onAddDocument: (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => void;
   onDeleteDocument: (id: string) => void;
+  externalAddTrigger?: number;
 }
 
 export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
   documents,
   onAddDocument,
   onDeleteDocument,
+  externalAddTrigger,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | VaultCategory>('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<VaultDocument | null>(null);
+
+  React.useEffect(() => {
+    if (externalAddTrigger) {
+      resetForm();
+      setIsUploadModalOpen(true);
+    }
+  }, [externalAddTrigger]);
 
   // Form State
   const [title, setTitle] = useState('');

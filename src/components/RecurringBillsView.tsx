@@ -37,6 +37,7 @@ interface RecurringBillsViewProps {
   onUpdateRecurring: (id: string, updates: Partial<RecurringItem>) => void;
   onDeleteRecurring: (id: string) => void;
   onMarkPaid: (item: RecurringItem) => void;
+  externalAddTrigger?: number;
 }
 
 export const RecurringBillsView: React.FC<RecurringBillsViewProps> = ({
@@ -47,6 +48,7 @@ export const RecurringBillsView: React.FC<RecurringBillsViewProps> = ({
   onUpdateRecurring,
   onDeleteRecurring,
   onMarkPaid,
+  externalAddTrigger,
 }) => {
   const [filter, setFilter] = useState<'all' | 'inflow' | 'outflow' | 'pending' | 'paid'>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -58,6 +60,12 @@ export const RecurringBillsView: React.FC<RecurringBillsViewProps> = ({
   const [category, setCategory] = useState<RecurringCategory>('utility');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState(1);
+
+  React.useEffect(() => {
+    if (externalAddTrigger) {
+      openCreateModal('expense');
+    }
+  }, [externalAddTrigger]);
   const [isLastWorkingDay, setIsLastWorkingDay] = useState(false);
   const [autoReminderDays, setAutoReminderDays] = useState(3);
   const [billingEntity, setBillingEntity] = useState('');

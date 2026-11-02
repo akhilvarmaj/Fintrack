@@ -15,10 +15,15 @@ import {
   loadFromStorage,
   saveToStorage,
   initializeFinFlowStorage,
-  wipeAllDataPermanently,
   DEFAULT_SETTINGS,
   KEYS,
 } from './utils/storage';
+import {
+  getAllVaultDocuments,
+  saveVaultDocument,
+  deleteVaultDocument,
+  migrateLegacyLocalStorageVault,
+} from './utils/vaultDb';
 import { TopBar } from './components/TopBar';
 import { BottomNavBar, TabKey } from './components/BottomNavBar';
 import { DashboardView } from './components/DashboardView';
@@ -34,9 +39,12 @@ import { getMonthlyDueStatus } from './utils/formatters';
 import { WifiOff } from 'lucide-react';
 
 export default function App() {
-  // Initialize storage once with clean-slate guarantee
+  // Initialize storage & IndexedDB vault migration on mount
   useEffect(() => {
     initializeFinFlowStorage();
+    migrateLegacyLocalStorageVault().then((docs) => {
+      setVaultDocuments(docs);
+    });
   }, []);
 
   // Settings
@@ -74,9 +82,8 @@ export default function App() {
     loadFromStorage<FinancialNote[]>(KEYS.NOTES, [])
   );
 
-  const [vaultDocuments, setVaultDocuments] = useState<VaultDocument[]>(() =>
-    loadFromStorage<VaultDocument[]>(KEYS.VAULT, [])
-  );
+  // Vault documents stored in unlimited IndexedDB
+  const [vaultDocuments, setVaultDocuments] = useState<VaultDocument[]>([]);
 
   const [deficits, setDeficits] = useState<DeficitAuditEntry[]>(() =>
     loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, [])
@@ -90,6 +97,9 @@ export default function App() {
 
   // UI View Navigation
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
+
+  // Contextual Trigger timestamp for active sub-view creation
+  const [externalAddTrigger, setExternalAddTrigger] = useState<number>(0);
 
   // Modals
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -115,16 +125,16 @@ export default function App() {
     };
   }, []);
 
-  // Reload data from local storage (after backup restore or wipe)
+  // Reload data from local storage & IndexedDB (after backup restore or wipe)
   const reloadAllData = useCallback(() => {
     setTransactions(loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, []));
     setRecurring(loadFromStorage<RecurringItem[]>(KEYS.RECURRING, []));
     setLoans(loadFromStorage<LoanRecord[]>(KEYS.LOANS, []));
     setDividends(loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, []));
     setNotes(loadFromStorage<FinancialNote[]>(KEYS.NOTES, []));
-    setVaultDocuments(loadFromStorage<VaultDocument[]>(KEYS.VAULT, []));
     setDeficits(loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, []));
     setSettings(loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS));
+    getAllVaultDocuments().then((docs) => setVaultDocuments(docs));
   }, []);
 
   const updateTransactions = (next: Transaction[]) => {
@@ -150,16 +160,6 @@ export default function App() {
   const updateNotes = (next: FinancialNote[]) => {
     setNotes(next);
     saveToStorage(KEYS.NOTES, next);
-  };
-
-  const updateVaultDocuments = (next: VaultDocument[]) => {
-    setVaultDocuments(next);
-    saveToStorage(KEYS.VAULT, next);
-  };
-
-  const updateDeficits = (next: DeficitAuditEntry[]) => {
-    setDeficits(next);
-    saveToStorage(KEYS.DEFICITS, next);
   };
 
   const handleUpdateSettings = (partial: Partial<AppSettings>) => {
@@ -352,18 +352,20 @@ export default function App() {
     updateNotes(notes.filter((n) => n.id !== id));
   };
 
-  // 6. Emergency Document Vault Handlers
-  const handleAddDocument = (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => {
+  // 6. Emergency Document Vault Handlers (IndexedDB Driven)
+  const handleAddDocument = async (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => {
     const newDoc: VaultDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
-    updateVaultDocuments([newDoc, ...vaultDocuments]);
+    await saveVaultDocument(newDoc);
+    setVaultDocuments((prev) => [newDoc, ...prev]);
   };
 
-  const handleDeleteDocument = (id: string) => {
-    updateVaultDocuments(vaultDocuments.filter((d) => d.id !== id));
+  const handleDeleteDocument = async (id: string) => {
+    await deleteVaultDocument(id);
+    setVaultDocuments((prev) => prev.filter((d) => d.id !== id));
   };
 
   // 7. Deficit Audit Handlers
@@ -374,7 +376,9 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     const filtered = deficits.filter((d) => d.month !== entry.month);
-    updateDeficits([newAudit, ...filtered]);
+    const updated = [newAudit, ...filtered];
+    setDeficits(updated);
+    saveToStorage(KEYS.DEFICITS, updated);
   };
 
   const urgentDueCount = useMemo(() => {
@@ -384,6 +388,17 @@ export default function App() {
       return due.status === 'overdue' || due.status === 'due_today';
     }).length;
   }, [recurring]);
+
+  // Contextual Smart Plus Action Handler
+  const handleSmartPlusClick = () => {
+    if (activeTab === 'dashboard' || activeTab === 'calendar') {
+      setEditingTransaction(null);
+      setQuickAddInitialDate(undefined);
+      setIsQuickAddOpen(true);
+    } else {
+      setExternalAddTrigger(Date.now());
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-emerald-500/30 selection:text-emerald-700 dark:selection:text-emerald-300 transition-colors">
@@ -448,6 +463,7 @@ export default function App() {
             onUpdateRecurring={handleUpdateRecurringItem}
             onDeleteRecurring={handleDeleteRecurring}
             onMarkPaid={handleMarkRecurringPaid}
+            externalAddTrigger={externalAddTrigger}
           />
         )}
 
@@ -463,6 +479,7 @@ export default function App() {
             onLogRepayment={handleLogRepayment}
             onAddDividend={handleAddDividend}
             onDeleteDividend={handleDeleteDividend}
+            externalAddTrigger={externalAddTrigger}
           />
         )}
 
@@ -471,6 +488,7 @@ export default function App() {
             documents={vaultDocuments}
             onAddDocument={handleAddDocument}
             onDeleteDocument={handleDeleteDocument}
+            externalAddTrigger={externalAddTrigger}
           />
         )}
 
@@ -482,6 +500,7 @@ export default function App() {
             onAddNote={handleAddNote}
             onUpdateNote={handleUpdateNote}
             onDeleteNote={handleDeleteNote}
+            externalAddTrigger={externalAddTrigger}
           />
         )}
 
@@ -540,15 +559,11 @@ export default function App() {
         onDataRestored={reloadAllData}
       />
 
-      {/* Fixed Bottom Navigation Bar */}
+      {/* Fixed Bottom Navigation Bar with Contextual Smart Action */}
       <BottomNavBar
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
-        onOpenQuickAdd={() => {
-          setEditingTransaction(null);
-          setQuickAddInitialDate(undefined);
-          setIsQuickAddOpen(true);
-        }}
+        onOpenQuickAdd={handleSmartPlusClick}
         urgentDueCount={urgentDueCount}
       />
     </div>

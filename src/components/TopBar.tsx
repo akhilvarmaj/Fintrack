@@ -33,16 +33,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="sticky top-0 z-30 w-full bg-white/95 dark:bg-[#090D16]/95 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.08] px-4 py-3 transition-colors shadow-xs">
       <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-        {/* Brand Zone */}
+        {/* Brand Zone with Bespoke Logo Mark */}
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center shadow-md shadow-emerald-600/20 text-white">
-            <span className="font-display font-black text-base">FF</span>
+          <div className="w-9 h-9 rounded-xl overflow-hidden shadow-md shadow-emerald-600/20 shrink-0 border border-emerald-500/30">
+            <img src="/icon.svg" alt="FinFlow Logo" className="w-full h-full object-cover" />
           </div>
           <div>
             <span className="font-display font-bold text-lg tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
               FinFlow
-              <span className="text-xs font-mono font-semibold px-1.5 py-0.5 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 rounded-md border border-emerald-200 dark:border-emerald-500/20">
-                PWA
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 rounded-md border border-emerald-200 dark:border-emerald-500/20">
+                PRO
               </span>
             </span>
           </div>

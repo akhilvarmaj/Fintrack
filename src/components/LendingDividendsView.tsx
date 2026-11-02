@@ -26,6 +26,7 @@ interface LendingDividendsViewProps {
   onLogRepayment: (loanId: string, repayment: Omit<LoanRepayment, 'id'>) => void;
   onAddDividend: (dividend: Omit<DividendRecord, 'id'>) => void;
   onDeleteDividend: (id: string) => void;
+  externalAddTrigger?: number;
 }
 
 export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
@@ -39,6 +40,7 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   onLogRepayment,
   onAddDividend,
   onDeleteDividend,
+  externalAddTrigger,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'loans' | 'dividends'>('loans');
 
@@ -49,6 +51,75 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
   const [isRepaymentModalOpen, setIsRepaymentModalOpen] = useState(false);
   const [selectedLoanForRepayment, setSelectedLoanForRepayment] = useState<LoanRecord | null>(null);
   const [viewHistoryLoan, setViewHistoryLoan] = useState<LoanRecord | null>(null);
+
+  // Tenure & Payment History Helpers
+  const calculateTenure = (startDate: string) => {
+    if (!startDate) return 'Recently started';
+    const start = new Date(startDate);
+    const now = new Date();
+    const diffTime = Math.max(0, now.getTime() - start.getTime());
+    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+    if (diffDays === 0) return 'Lent today';
+    if (diffDays < 30) return `Active for ${diffDays} day${diffDays === 1 ? '' : 's'}`;
+    const months = Math.floor(diffDays / 30);
+    const days = diffDays % 30;
+    return days > 0 ? `Active for ${months} mo, ${days} d` : `Active for ${months} mo`;
+  };
+
+  const getLastPaymentDetails = (history: LoanRepayment[]) => {
+    if (!history || history.length === 0) {
+      return {
+        hasPayment: false,
+        label: 'No repayments logged yet',
+        daysAgo: null,
+        badgeClass: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+      };
+    }
+    const sorted = [...history].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    const latest = sorted[0];
+    const latestDate = new Date(latest.date);
+    const now = new Date();
+    const diffDays = Math.max(
+      0,
+      Math.floor((now.getTime() - latestDate.getTime()) / (1000 * 60 * 60 * 24))
+    );
+
+    let badgeClass =
+      'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30';
+    if (diffDays > 60) {
+      badgeClass =
+        'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30 font-bold';
+    } else if (diffDays > 30) {
+      badgeClass =
+        'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30';
+    }
+
+    const label =
+      diffDays === 0
+        ? 'Last payment received today'
+        : `Last payment ${diffDays}d ago (${latest.date})`;
+    return {
+      hasPayment: true,
+      label,
+      daysAgo: diffDays,
+      lastDate: latest.date,
+      lastAmount: latest.amount,
+      lastType: latest.type,
+      badgeClass,
+    };
+  };
+
+  React.useEffect(() => {
+    if (externalAddTrigger) {
+      if (activeSubTab === 'loans') {
+        openNewLoanModal();
+      } else {
+        setIsDividendModalOpen(true);
+      }
+    }
+  }, [externalAddTrigger]);
 
   // Loan Form State
   const [borrowerName, setBorrowerName] = useState('');
@@ -374,6 +445,21 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                               <span>{loan.phone}</span>
                             </p>
                           )}
+                          {/* Loan Tenure & Payment Recency Indicators */}
+                          {(() => {
+                            const tenureStr = calculateTenure(loan.startDate);
+                            const paymentInfo = getLastPaymentDetails(loan.repaymentHistory);
+                            return (
+                              <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                  ⏳ {tenureStr}
+                                </span>
+                                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${paymentInfo.badgeClass}`}>
+                                  {paymentInfo.label}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -618,7 +704,7 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                   Repayment Audit: {viewHistoryLoan.borrowerName}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Principal: {formatCurrency(viewHistoryLoan.principalAmount, currency)}
+                  Principal: {formatCurrency(viewHistoryLoan.principalAmount, currency)} · Remaining: {formatCurrency(viewHistoryLoan.remainingPrincipal, currency)}
                 </p>
               </div>
               <button
@@ -629,7 +715,48 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
               </button>
             </div>
 
-            <div className="py-4 overflow-y-auto no-scrollbar space-y-2 flex-1">
+            {/* Loan Tenure & Repayment Summary Card */}
+            {(() => {
+              const tenureStr = calculateTenure(viewHistoryLoan.startDate);
+              const paymentInfo = getLastPaymentDetails(viewHistoryLoan.repaymentHistory);
+              const totalInterestReceived = viewHistoryLoan.repaymentHistory
+                .filter((r) => r.type === 'interest')
+                .reduce((s, r) => s + r.amount, 0);
+              const totalPrincipalReturned = viewHistoryLoan.repaymentHistory
+                .filter((r) => r.type === 'principal')
+                .reduce((s, r) => s + r.amount, 0);
+
+              return (
+                <div className="my-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2 text-xs">
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="text-slate-500">Loan Tenure:</span>
+                    <span className="text-slate-900 dark:text-white font-mono">{tenureStr} (Since {viewHistoryLoan.startDate})</span>
+                  </div>
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="text-slate-500">Payment Recency:</span>
+                    <span className={`px-2 py-0.5 rounded ${paymentInfo.badgeClass}`}>
+                      {paymentInfo.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">Total Interest Earned</span>
+                      <span className="text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        +{formatCurrency(totalInterestReceived, currency)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">Principal Recovered</span>
+                      <span className="text-sm font-mono font-bold text-violet-600 dark:text-violet-400">
+                        {formatCurrency(totalPrincipalReturned, currency)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="py-2 overflow-y-auto no-scrollbar space-y-2 flex-1">
               {viewHistoryLoan.repaymentHistory.length === 0 ? (
                 <p className="text-sm text-slate-500 text-center py-8">
                   No repayments recorded yet for this loan.
@@ -641,10 +768,13 @@ export const LendingDividendsView: React.FC<LendingDividendsViewProps> = ({
                     className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-slate-900 dark:text-white capitalize">
-                        {rep.type} Payment
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white capitalize flex items-center gap-2">
+                        <span>{rep.type} Payment</span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          {rep.date}
+                        </span>
                       </div>
-                      <div className="text-xs text-slate-500">{rep.date} · {rep.notes || 'No note'}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">{rep.notes || 'Direct Payment'}</div>
                     </div>
                     <div className="text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       +{formatCurrency(rep.amount, currency)}

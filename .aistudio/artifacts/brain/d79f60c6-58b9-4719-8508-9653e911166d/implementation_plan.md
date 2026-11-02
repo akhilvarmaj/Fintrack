@@ -1,162 +1,166 @@
-# FinFlow — Real-Time Financial OS (v3 Logic & Vault Upgrade)
+# FinFlow 2.0: Professional Financial OS, Task Suite & Liquidity Engine
 
-Comprehensive architectural blueprint to implement flexible monthly peer lending interest, automated last-working-day salary recurrence, an Emergency Document Vault (supporting PDFs, images, Excel, Docs with real-time search and backup), Master Password recovery without hardcoded bypasses, live deficit banners and reflection popups, task comment threads, and settings layout shift fixes.
+A production-grade upgrade addressing document persistence reliability, contextual workflows, advanced accounting cycles (month-end salary rollover and prior-month unspent cash carry-forward), 72-hour liquidity shortfall safeguards, general task/to-do checklists in Notes, universal legacy JSON backup import, and lending repayment tenure tracking.
 
 ---
 
-## User Review & Critical Decisions
+### User Review & Critical Decisions
 
 > [!IMPORTANT]
-> The following real-time business logic decisions have been confirmed and will guide the implementation:
-
-- **Security & Lock Screen**: Remove the casual "Reset PIN to 1234" button. Lock screen will strictly verify the 4-digit PIN. An emergency recovery modal will permit unlocking ONLY via a custom **Master Password** configured by the user in Settings (defaulting to a secure fallback master password configured in settings).
-- **Salary Recurring Engine**: Calculates the exact **last working day of each month** based on Monday–Saturday working days (if the month ends on Sunday, salary credits on Saturday). Recurring salary auto-calculates the next credit date while allowing the user to adjust the amount (bonuses, increments) at any time.
-- **Flexible Peer Lending Ledger**: Loan interest is no longer locked to a fixed percentage. It recurs monthly until manually stopped, and users can modify each month's expected interest rate/amount, log variable interest received, and review cumulative yield.
-- **Emergency Document Vault**: Upload and store any emergency file (PDFs, images, Word docs, Excel spreadsheets) encoded locally in storage. Documents support titles, categories, tags (e.g., `#DrivingLicense`, `#Insurance`, `#Vehicle`), expiration dates, real-time search, instant preview/download, and 100% inclusion in the JSON backup.
-- **Expense Deficit Management**: When monthly outflow exceeds inflow (deficit), the dashboard displays a live warning banner and triggers an interactive **Monthly Deficit Audit** modal prompting the user on how the shortfall was financed (e.g. Emergency Fund, Credit Card Rollover, Borrowing) with notes.
-- **Settings Screen Stability**: Fix the layout bug where opening Settings causes the entire background page to shift downwards.
-- **Enhanced Notepad with Comments**: Tasks support status progression (To Do $\rightarrow$ In Progress $\rightarrow$ Settled) plus a chronological comment thread on every note for tracking communication logs (e.g., "Called borrower on 5th, promised to pay by 8th").
+> The following architectural decisions have been incorporated into this revised plan:
+> - **Previous Month Cash Rollover (Opening Balance)**: Leftover/unspent cash from the previous month is automatically calculated and carried forward as the opening liquidity for the new month, with a quick one-tap reconciliation adjustment if physical cash in wallet differs.
+> - **Month-End Salary Allocation**: Salary credited on the last working day of Month $M$ (e.g., Oct 31) is recognized as the operational income for Month $M+1$ (November), matching standard payroll and personal budgeting reality.
+> - **Combined Opening Capital Pool**: Total starting liquidity for Month $M+1$ clearly displays: `Unspent Cash from Previous Month + Last Month Salary Credit = Total Starting Budget`.
+> - **Contextual Plus Button (+)**: The primary floating action button (+) dynamically triggers the specific record creation flow for the currently active tab (Bills $\rightarrow$ New Bill, Lending $\rightarrow$ New Loan, Vault $\rightarrow$ Upload Document, Notes $\rightarrow$ New Task / To-Do, Overview/Calendar $\rightarrow$ New Transaction).
+> - **72-Hour Liquidity Shortfall Warning**: High-priority modal alert and persistent warning banner when upcoming deductions in the next 3 days exceed currently available liquid funds.
+> - **Notes & Versatile To-Do / Task Suite**: Expanding Notes beyond financial memos to include general daily tasks, interactive to-do checklists (complete/incomplete toggle, due dates, priority tags, and progress bars).
+> - **Universal JSON Backup Importer**: Robust multi-version parser supporting both legacy/historical export formats and current schemas, routing vault files directly to IndexedDB to eliminate `QuotaExceededError`.
+> - **Lending Repayment History & Tenure Tracker**: Detailed payment ledger per loan with elapsed time counters ("Last payment made 8 days ago", "Loan active for 3 months 12 days", and repayment progress).
 
 ---
 
 ## 1. Overview & Core Concept
 
-FinFlow v3 transforms from a basic ledger into an authoritative, offline personal financial workstation that reflects real-world complexities: variable monthly loan returns, automated last-working-day corporate salary credits, emergency document safety, and disciplined deficit analysis.
+FinFlow is an offline-first financial operating system. This comprehensive upgrade solves operational pain points and enhances daily productivity:
+
+1. **Prior-Month Cash Rollover & Opening Balance Engine**: Automatically carries forward surplus liquidity from the prior month into the current month's operating pool, ensuring leftover cash is never lost or ignored.
+2. **Month-End Salary Rollover Engine**: Recognizes salaries received at the close of the month as next month's operating budget, preventing false month-end surpluses and next-month artificial deficits.
+3. **IndexedDB Document Vault**: Moves heavy file storage (PDFs, receipts, identification) out of restricted 5MB `localStorage` into unlimited browser IndexedDB so documents never disappear on reload.
+4. **Context-Sensitive Quick Action (+)**: The floating '+' button automatically opens the creation modal relevant to the page you are currently viewing.
+5. **72-Hour Liquidity & Deduction Guard**: Proactively monitors obligations due in the next 3 calendar days, alerting the user with an itemized deficit modal and persistent banner if liquid cash is insufficient.
+6. **Universal Notes & Daily To-Do Task Manager**: Notes becomes a complete personal task center with to-do checklists, priority levels, due dates, completion percentages, and category filtering (Tasks, General, Financial, Shopping, To Pay).
+7. **Resilient Multi-Version JSON Importer**: Supports importing older backup files with varying schemas, normalizes legacy keys, and writes large binary data safely into IndexedDB without browser crashes.
+8. **Lending Payment History & Duration Metrics**: Full chronological repayment records for each loan, displaying how long the loan has been active, days since last installment, and repayment velocity.
+9. **Typographic Polish & Modern Brand Identity**: Fixes truncated status pills (`"due today"` showing as `"du"`) and adds a bespoke FinTech SVG logo and PWA icon suite.
 
 ---
 
 ## 2. User Experience & Visual Design
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│             Top Bar: Theme, Vault, Privacy, Lock            │
-├─────────────────────────────────────────────────────────────┤
-│  Minimal Clean Dashboard:                                   │
-│   ├─ Hero Card: Net Monthly Cashflow & Savings Rate         │
-│   ├─ Deficit Alert Banner (if Outflow > Inflow)             │
-│   ├─ Action Items Carousel (Upcoming Bills & Loan Interest) │
-│   └─ Recent Activity Stream (Edit / Delete / Filter)        │
-├─────────────────────────────────────────────────────────────┤
-│  Dedicated Modules:                                         │
-│   ├─ 1. Bills & Recurring Incomes (Salary on Last Work Day) │
-│   ├─ 2. Flexible Peer Lending & Dividends Ledger            │
-│   ├─ 3. Financial Calendar with Day Details                 │
-│   ├─ 4. Task Notepad with Comment & Progress Logs           │
-│   ├─ 5. Emergency Document Vault (Search & Previews)        │
-│   └─ 6. Fixed Settings Modal (Zero Layout Shift)            │
-└─────────────────────────────────────────────────────────────┘
-```
+### A. Opening Liquidity & Prior-Month Cash Rollover
+- **Monthly Opening Pool Card**:
+  - Breakdown widget at the top of the monthly overview:
+    - *Unspent Cash Rollover (from Previous Month)*: ₹A (calculated from prior month's net surplus, with an edit/reconcile pencil icon).
+    - *Month-End Salary Rollover*: ₹B (e.g., Oct 31 credit available for Nov).
+    - *Total Starting Liquidity*: ₹(A + B).
+- **Cash Reconciliation Modal**: Allows the user to fine-tune the exact starting physical cash on hand for the month if cash expenses or bank interest caused small variances.
 
-### Visual Polish & High-Contrast Design
-- **Theme Support**: Seamless dual theme (clean crisp Light Mode default with dark text `#0F172A`, plus Midnight Obsidian Dark Mode `#090D16`).
-- **Minimalist Dashboard**: Clean typography (`Outfit` headers + `JetBrains Mono` tabular figures), no clutter, spacious touch cards.
-- **Deficit Banner**: Vivid amber/rose alert strip indicating exact net deficit with an interactive **"Reflect on Deficit"** button.
+### B. Contextual Smart Action (+)
+- **Overview & Calendar**: Opens Quick Transaction modal (Income/Expense).
+- **Bills Tab**: Opens "Add Recurring Commitment / Salary / EMI" modal.
+- **Lending Tab**: Opens "Add Peer Loan / Business Investment" modal.
+- **Vault Tab**: Triggers file picker and "Upload Emergency Document" dialog.
+- **Notes Tab**: Opens "Add Note or To-Do Task" modal with task type selector.
+- The button tooltip and icon dynamically reflect the active view's action.
 
----
+### C. 72-Hour Liquidity Guard & Shortfall Modal
+- **Shortfall Modal**: If total deductions in the next 3 days exceed liquid cash:
+  - High-visibility amber/rose modal highlights: Upcoming Deductions (₹X), Available Balance (₹Y), and Shortfall Deficit (₹Z).
+  - Itemized schedule of commitments due in 1, 2, and 3 days.
+  - One-click actions: "Add Inflow / Top Up", "Reschedule Due Date", or "Dismiss".
+- **Persistent Header Banner**: Sticky warning indicator on the dashboard summarizing 3-day obligations and status.
 
-## 3. Key Product Decisions & Logic Specifications
+### D. Notes & Versatile Daily To-Do Task Suite
+- Switchable views: **All Notes & Tasks**, **To-Do Checklists**, **Financial Notes**, and **General Ideas**.
+- Interactive checklist items with instant checkbox toggle (`[✓] Done`), strike-through styling, and completion counter (e.g., "4 of 6 completed").
+- Priority badges: High (Rose), Medium (Amber), Low (Emerald).
+- Due date chips with overdue and due-today color highlights.
 
-### Decision 1: Last Working Day Salary Calculation Logic
-- *Rule*: Working days are Monday through Saturday. Sunday is non-working.
-- *Algorithm*:
-  ```typescript
-  export function getLastWorkingDayOfMonth(year: number, month: number): string {
-    // month is 0-indexed (0=Jan, 11=Dec)
-    const lastDay = new Date(year, month + 1, 0); // last day of month
-    if (lastDay.getDay() === 0) {
-      // Sunday -> step back 1 day to Saturday
-      lastDay.setDate(lastDay.getDate() - 1);
-    }
-    return formatDate(lastDay);
-  }
-  ```
-- *User Control*: Shows the exact calculated credit date (e.g., "Saturday, Oct 31" or "Friday, Nov 30"), with a button to adjust the expected salary amount.
+### E. Universal Multi-Version JSON Backup Importer
+- Accommodates legacy backup formats (e.g., top-level vs. nested `data`, legacy field aliases like `loans` vs `peerLoans`).
+- Safely decouples binary document data and streams it into IndexedDB, avoiding `localStorage` quota errors.
+- Comprehensive import summary modal displaying exact counts of restored items.
 
-### Decision 2: Flexible Monthly Peer Lending Interest
-- *Rule*: Peer loans recur every month until stopped/cleared.
-- *Dynamic Rate*: Instead of assuming interest is identical every month, loans maintain an active default rate that can be overridden for any specific month. When logging interest, user can adjust the amount received.
-- *Status*: Can be set to `'active'`, `'paused'`, or `'cleared'`.
+### F. Lending Payment Ledger & Tenure Metrics
+- For every active and completed loan:
+  - **Tenure Duration Chip**: "Active for 4 months, 18 days" or "Closed in 45 days".
+  - **Last Payment Recency**: "Last payment received 5 days ago" with status coloring (Green for <15 days, Amber for 15-30 days, Red for >30 days).
+  - **Payment History Drawer**: Expandable timeline listing every repayment (date, amount, principal vs interest, notes, receipt reference).
+  - **Add Repayment Action**: Simple modal to log partial or full repayments with instant tenure updates.
 
-### Decision 3: Emergency Document Vault
-- *Storage*: Uploaded files are converted to Base64 strings with metadata:
-  ```typescript
-  interface VaultDocument {
-    id: string;
-    title: string;
-    category: 'identity' | 'vehicle' | 'insurance' | 'property' | 'financial' | 'other';
-    tags: string[];
-    fileName: string;
-    fileType: string; // pdf, image/jpeg, image/png, application/vnd...
-    fileSize: number;
-    fileData: string; // Base64 data URL
-    expiryDate?: string;
-    notes?: string;
-    createdAt: string;
-  }
-  ```
-- *Capabilities*: Instant text search across title and tags, filter by category, in-app file preview (for images & PDFs) / download, and complete inclusion in the local JSON backup file.
-
-### Decision 4: Task Notepad with Progress & Discussion Logs
-- *Threaded Notes*: Each task contains `comments: { id, text, createdAt }[]`.
-- *Use Case*: Tracking follow-ups, partial payments, agreement revisions, or reminders with timestamps.
-
-### Decision 5: Fix Settings Layout Shift
-- *Root Cause*: Previous settings sheet applied styling that altered document flow or container padding.
-- *Fix*: Mount settings in a dedicated `fixed inset-0 z-50` overlay with `overflow-y-auto` independent of the main container, preventing page jumps.
+### G. Typographic Hierarchy & Brand Assets
+- Fixes `due today` badge truncation with `whitespace-nowrap shrink-0` and balanced flex containers.
+- Replaces rigid fixed widths with fluid responsive auto-fit layouts.
+- Bespoke FinTech continuous loop geometric logo in `public/icon.svg` and TopBar.
 
 ---
 
-## 4. Technical Architecture & Component Mapping
+## 3. Key Product Decisions & Trade-Offs
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        FinFlow Core State Engine                       │
-├────────────────────────────────────────────────────────────────────────┤
-│ - Settings: { pin, masterPassword, theme, currency, isPinEnabled }     │
-│ - Transactions: Transaction[]                                          │
-│ - RecurringItems: (Expenses AND Incomes, with lastWorkingDay helper)   │
-│ - Loans: LoanRecord[] (Flexible interest rate & recurring logs)        │
-│ - Dividends: DividendRecord[]                                          │
-│ - Notes: FinancialNote[] (with status progression & comment threads)   │
-│ - VaultDocuments: VaultDocument[] (Files, tags, search index)          │
-│ - DeficitAuditLog: DeficitAuditEntry[] (Monthly deficit reflections)   │
-└────────────────────────────────────────────────────────────────────────┘
-```
+- **Automatic Prior-Month Cash Rollover with Manual Reconciliation Override**:
+  - *Chosen Approach*: Default the opening balance of Month $M$ to `Sum(Inflows up to Month M-1) - Sum(Outflows up to Month M-1)`. Allow users to override or enter a manual opening cash adjustment for any month.
+  - *Why*: In standard accounting, opening cash is simply closing cash from the prior period. However, real-world users occasionally have unaccounted pocket cash or bank adjustments; allowing a one-tap reconciliation ensures 100% accuracy without forcing tedious fake transactions.
+- **Salary Timing Logic**:
+  - *Chosen Approach*: Identify recurring items marked `category === 'salary'` with `isLastWorkingDay === true`. The cashflow calculation engine credits this amount to Month $M+1$ operating balance while keeping the audit record date on the actual deposit day.
+  - *Why*: Receiving salary on October 31st pays for November's bills; treating it as October spending money leaves November showing an artificial deficit.
+- **IndexedDB for Emergency Vault**:
+  - *Chosen Approach*: Use IndexedDB via a lightweight native promise wrapper for vault documents, while keeping transaction metadata in fast `localStorage`.
+  - *Why*: Standard `localStorage` has a strict 5MB limit. Storing 2-3 Base64 PDFs or driving license images instantly throws `QuotaExceededError`, causing silent data loss on reload. IndexedDB supports hundreds of megabytes safely offline.
+- **Unified Task & Note Data Model**:
+  - *Chosen Approach*: Extend `FinancialNote` with optional `isTodo`, `checklist: { id, text, completed }[]`, `dueDate`, `priority`, and `status`.
+  - *Why*: Allows users to keep simple daily to-dos, shopping lists, and reminder checklists side-by-side with financial investment memos without needing an external app.
+- **Backward-Compatible Importer Schema Normalization**:
+  - *Chosen Approach*: Implement a schema translation layer in `storage.ts` that detects legacy keys (`loans`, `reminders`, `todos`), applies defaults, and routes binary documents to IndexedDB.
+  - *Why*: Guarantees that users with old exported JSON files can restore their full history without errors.
 
 ---
 
-## 5. Execution Steps
-1. **Update Data Types (`src/types/finance.ts`)**:
-   - Add `masterPassword` to `AppSettings`.
-   - Update `RecurringItem` to support `type: 'expense' | 'income'` and `isLastWorkingDay?: boolean`.
-   - Update `LoanRecord` to support variable monthly interest overrides and recurrence.
-   - Add `VaultDocument` entity and `DeficitAuditEntry` entity.
-   - Update `FinancialNote` with `comments: { id: string, text: string, createdAt: string }[]`.
-2. **Update Utilities (`src/utils/storage.ts` & `src/utils/formatters.ts`)**:
-   - Implement `getLastWorkingDayOfMonth(year, month)`.
-   - Update storage manager to persist Vault documents and deficit reflection logs.
-   - Update JSON backup exporter to include emergency vault documents and deficit logs.
-3. **Refactor Lock Screen (`src/components/PINLockScreen.tsx`)**:
-   - Remove "Reset PIN to 1234".
-   - Implement secure "Unlock with Master Password" modal verifying `settings.masterPassword`.
-4. **Build Emergency Document Vault (`src/components/DocumentVaultView.tsx`)**:
-   - File drag-and-drop / file selector supporting all doc, image, PDF, and spreadsheet types.
-   - Real-time search bar (by title, tag, or category).
-   - In-app preview and download.
-5. **Upgrade Recurring Manager & Salary Scheduler (`src/components/RecurringBillsView.tsx`)**:
-   - Add recurring income support (Salary on last working day of month).
-   - 1-tap "Confirm Income Credited" or "Confirm Bill Paid".
-6. **Upgrade Peer Lending & Dividends (`src/components/LendingDividendsView.tsx`)**:
-   - Support variable monthly interest adjustments and recurring status.
-7. **Refactor Task Notepad (`src/components/NotesTrackerView.tsx`)**:
-   - Add progress status stepper + timestamped comment logging thread on each task.
-8. **Refactor Dashboard & Deficit Insight (`src/components/DashboardView.tsx`)**:
-   - Minimal clean overview card.
-   - Live deficit warning banner when outflow > inflow.
-   - Interactive Month-End Deficit Reflection modal.
-9. **Fix Settings Modal (`src/components/SettingsModal.tsx`)**:
-   - Fix background scroll/movement bug.
-   - Add Master Password management.
-10. **Verify & Test**:
-    - Run `lint_applet` and `compile_applet`.
-    - Run `npm run build` to ensure clean Vercel compilation.
+## 4. Technical Architecture & Data Strategy
+
+```
+┌────────────────────────────────────────────────────────┐
+│                      App Container                     │
+│  ┌──────────────────┐               ┌───────────────┐  │
+│  │    TopBar.tsx    │               │  BottomNavBar │  │
+│  │ [Brand Logo/PWA] │               │ [Context (+)] │  │
+│  └─────────┬────────┘               └───────┬───────┘  │
+│            │                                │          │
+│            ▼                                ▼          │
+│  ┌──────────────────────────────────────────────────┐  │
+│  │                    Active View                   │  │
+│  │  - Dashboard: Cash Rollover & 72h Liquidity Guard│  │
+│  │  - Bills: Monthly Commitments & Rollover Salary  │  │
+│  │  - Calendar: Visual Dues & Schedule Matrix       │  │
+│  │  - Lending: Payment Ledger & Elapsed Tenure      │  │
+│  │  - Vault: IndexedDB Emergency Documents          │  │
+│  │  - Notes: Financial Memos & Interactive To-Dos   │  │
+│  └──────────────────────────┬───────────────────────┘  │
+└─────────────────────────────┼──────────────────────────┘
+                              │
+              ┌───────────────┴───────────────┐
+              ▼                               ▼
+    ┌────────────────────┐         ┌────────────────────┐
+    │    localStorage    │         │     IndexedDB      │
+    │  - Transactions    │         │  - Vault Documents │
+    │  - Recurring Items │         │  - High-res Files  │
+    │  - Peer Loans      │         │  - Binary Blobs    │
+    │  - Tasks & Notes   │         │  (Unlimited Quota) │
+    │  - Settings & PIN  │         └────────────────────┘
+    │  - Monthly Balance │
+    │    Adjustments     │
+    └────────────────────┘
+```
+
+### Execution Steps:
+1. **Prior-Month Cash Rollover & Opening Balance Engine**:
+   - Compute cumulative closing balance from prior months.
+   - Support optional manual monthly opening cash adjustments in settings/storage.
+   - Display starting operating liquidity (`Unspent Cash Rollover + Last Month Salary`).
+2. **IndexedDB Vault Engine (`src/utils/vaultDb.ts`)**:
+   - Create native promise-based IndexedDB utility for document storage with automatic migration from localStorage.
+3. **Universal Multi-Version JSON Importer (`src/utils/storage.ts`)**:
+   - Rewrite `importFullBackup` and `exportFullBackup` to handle legacy schemas and async IndexedDB documents safely.
+4. **Data Model Enhancements (`src/types/finance.ts`)**:
+   - Add To-Do checklist fields (`isTodo`, `checklist`, `dueDate`, `priority`) and Lending repayment records (`repayments: LoanRepayment[]`, `createdAt`, `lastPaymentDate`).
+5. **Notes & To-Do Task Suite (`src/components/NotesTrackerView.tsx`)**:
+   - Build task checklists, checkbox toggling, priority tags, due date tracking, and tab filters.
+6. **Lending Payment History & Tenure Tracker (`src/components/LendingDividendsView.tsx`)**:
+   - Build repayment history drawer, days-since-last-payment chip, and loan tenure calculations.
+7. **Salary Rollover Engine & 72-Hour Liquidity Guard (`src/components/DashboardView.tsx`)**:
+   - Implement 3-day deduction calculations, warning modal, sticky alert banner, and last-working-day salary rollover.
+8. **Contextual Action Dispatcher (`src/components/BottomNavBar.tsx` & `src/App.tsx`)**:
+   - Wire floating '+' button to open view-specific creation modals for all tabs.
+9. **Typographic Fixes & Brand Assets**:
+   - Fix `"due today"` badge truncation and generate crisp SVG/PNG icons in `public/`.
+10. **Build & Quality Assurance**:
+    - Run full compilation and lint verification.

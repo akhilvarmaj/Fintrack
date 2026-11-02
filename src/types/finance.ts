@@ -103,6 +103,14 @@ export interface NoteComment {
   createdAt: string;
 }
 
+export interface TodoChecklistItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export type NoteType = 'note' | 'todo' | 'task';
+
 export interface FinancialNote {
   id: string;
   title: string;
@@ -114,6 +122,10 @@ export interface FinancialNote {
   tags?: string[];
   comments: NoteComment[];
   updatedAt: string;
+  // Versatile Daily Task & To-Do extensions
+  isTodo?: boolean;
+  checklist?: TodoChecklistItem[];
+  category?: 'financial' | 'general' | 'shopping' | 'work' | 'personal';
 }
 
 export type VaultCategory =

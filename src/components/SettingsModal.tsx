@@ -114,11 +114,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const content = event.target?.result as string;
-      const res = importFullBackup(content);
+      const res = await importFullBackup(content);
       if (res.success) {
-        showToast('Data restored successfully!');
+        showToast(res.summary || 'Data restored successfully!');
         onDataRestored();
       } else {
         alert(res.error || 'Failed to restore backup.');
