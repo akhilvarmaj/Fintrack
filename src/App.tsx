@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Transaction,
+  TransactionCategory,
   RecurringItem,
   LoanRecord,
+  DebtRecord,
+  DebtRepayment,
+  BusinessInvestment,
   DividendRecord,
   FinancialNote,
   VaultDocument,
@@ -10,51 +14,70 @@ import {
   AppSettings,
   CurrencyCode,
   LoanRepayment,
-  DebtRecord,
-  DebtRepayment,
 } from './types/finance';
 import {
   loadFromStorage,
   saveToStorage,
   initializeFinFlowStorage,
+  loadCompleteDataAsync,
+  saveVaultDocumentSafe,
+  removeVaultDocumentSafe,
   DEFAULT_SETTINGS,
   KEYS,
+  FinFlowDataBundle,
 } from './utils/storage';
-import {
-  getAllVaultDocuments,
-  saveVaultDocument,
-  deleteVaultDocument,
-  migrateLegacyLocalStorageVault,
-} from './utils/vaultDb';
+import { getTodayIST } from './utils/dates';
+import { getRecurringOccurrenceStatus } from './utils/financeEngine';
 import { TopBar } from './components/TopBar';
-import { BottomNavBar, TabKey } from './components/BottomNavBar';
+import { SidebarNav } from './components/SidebarNav';
+import { BottomNavBar, AppTab } from './components/BottomNavBar';
+import { MoreHubView } from './components/MoreHubView';
 import { DashboardView } from './components/DashboardView';
+import { TransactionsView } from './components/TransactionsView';
 import { RecurringBillsView } from './components/RecurringBillsView';
-import { LendingDividendsView } from './components/LendingDividendsView';
+import { LendingView } from './components/LendingView';
+import { BusinessView } from './components/BusinessView';
+import { BorrowedMoneyView } from './components/BorrowedMoneyView';
+import { ReportsView } from './components/ReportsView';
 import { CalendarView } from './components/CalendarView';
 import { NotesTrackerView } from './components/NotesTrackerView';
 import { DocumentVaultView } from './components/DocumentVaultView';
 import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PINLockScreen } from './components/PINLockScreen';
-import { getMonthlyDueStatus } from './utils/formatters';
 import { WifiOff } from 'lucide-react';
 
+const TAB_TITLES: Record<AppTab, string> = {
+  overview: 'Overview',
+  transactions: 'Transactions',
+  lending: 'Lending & Interest',
+  business: 'Business & Dividends',
+  more: 'Workspace',
+  bills: 'Salary & Bills',
+  debts: 'Borrowed Money',
+  reports: 'Reports & Analytics',
+  calendar: 'Financial Calendar',
+  notes: 'Financial Notes',
+  vault: 'Document Vault',
+};
+
+function mapRecurringCategoryToTxCategory(cat: RecurringItem['category']): TransactionCategory {
+  if (cat === 'loan_emi') return 'debt_principal';
+  if (cat === 'insurance') return 'other';
+  return cat as TransactionCategory;
+}
+
 export default function App() {
-  // Initialize storage & IndexedDB vault migration on mount
-  useEffect(() => {
+  // Run safe, non-destructive schema migration before first data hydration
+  useMemo(() => {
     initializeFinFlowStorage();
-    migrateLegacyLocalStorageVault().then((docs) => {
-      setVaultDocuments(docs);
-    });
   }, []);
 
-  // Settings
-  const [settings, setSettings] = useState<AppSettings>(() =>
-    loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...loadFromStorage<Partial<AppSettings>>(KEYS.SETTINGS, {}),
+  }));
 
-  // Sync Theme with DOM documentElement
   useEffect(() => {
     if (settings.theme === 'dark') {
       document.documentElement.classList.add('dark');
@@ -63,57 +86,58 @@ export default function App() {
     }
   }, [settings.theme]);
 
-  // Data states
   const [transactions, setTransactions] = useState<Transaction[]>(() =>
     loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, [])
   );
-
   const [recurring, setRecurring] = useState<RecurringItem[]>(() =>
     loadFromStorage<RecurringItem[]>(KEYS.RECURRING, [])
   );
-
   const [loans, setLoans] = useState<LoanRecord[]>(() =>
     loadFromStorage<LoanRecord[]>(KEYS.LOANS, [])
   );
-
   const [debts, setDebts] = useState<DebtRecord[]>(() =>
     loadFromStorage<DebtRecord[]>(KEYS.DEBTS, [])
   );
-
+  const [businesses, setBusinesses] = useState<BusinessInvestment[]>(() =>
+    loadFromStorage<BusinessInvestment[]>(KEYS.BUSINESSES, [])
+  );
   const [dividends, setDividends] = useState<DividendRecord[]>(() =>
     loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, [])
   );
-
   const [notes, setNotes] = useState<FinancialNote[]>(() =>
     loadFromStorage<FinancialNote[]>(KEYS.NOTES, [])
   );
-
-  // Vault documents stored in unlimited IndexedDB
-  const [vaultDocuments, setVaultDocuments] = useState<VaultDocument[]>([]);
-
+  const [vaultDocuments, setVaultDocuments] = useState<VaultDocument[]>(() =>
+    loadFromStorage<VaultDocument[]>(KEYS.VAULT, [])
+  );
   const [deficits, setDeficits] = useState<DeficitAuditEntry[]>(() =>
     loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, [])
   );
 
-  // Security Lock State
+  // Hydrate IndexedDB Vault documents asynchronously on mount
+  useEffect(() => {
+    let mounted = true;
+    loadCompleteDataAsync().then((bundle) => {
+      if (mounted && bundle.vault.length > 0) {
+        setVaultDocuments(bundle.vault);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     const s = loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS);
     return !!s.isPinEnabled;
   });
 
-  // UI View Navigation
-  const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
-
-  // Contextual Trigger timestamp for active sub-view creation
-  const [externalAddTrigger, setExternalAddTrigger] = useState<number>(0);
-
-  // Modals
+  const [activeTab, setActiveTab] = useState<AppTab>('overview');
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialDate, setQuickAddInitialDate] = useState<string | undefined>(undefined);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Online / Offline monitor
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -121,26 +145,26 @@ export default function App() {
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  // Reload data from local storage & IndexedDB (after backup restore or wipe)
-  const reloadAllData = useCallback(() => {
-    setTransactions(loadFromStorage<Transaction[]>(KEYS.TRANSACTIONS, []));
-    setRecurring(loadFromStorage<RecurringItem[]>(KEYS.RECURRING, []));
-    setLoans(loadFromStorage<LoanRecord[]>(KEYS.LOANS, []));
-    setDividends(loadFromStorage<DividendRecord[]>(KEYS.DIVIDENDS, []));
-    setNotes(loadFromStorage<FinancialNote[]>(KEYS.NOTES, []));
-    setDeficits(loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, []));
-    setSettings(loadFromStorage<AppSettings>(KEYS.SETTINGS, DEFAULT_SETTINGS));
-    getAllVaultDocuments().then((docs) => setVaultDocuments(docs));
+  const reloadAllData = useCallback(async () => {
+    const bundle = await loadCompleteDataAsync();
+    setTransactions(bundle.transactions);
+    setRecurring(bundle.recurring);
+    setLoans(bundle.loans);
+    setDebts(bundle.debts);
+    setBusinesses(bundle.businesses);
+    setDividends(bundle.dividends);
+    setNotes(bundle.notes);
+    setVaultDocuments(bundle.vault);
+    setDeficits(bundle.deficits);
+    setSettings(bundle.settings);
   }, []);
 
   const updateTransactions = (next: Transaction[]) => {
@@ -163,6 +187,11 @@ export default function App() {
     saveToStorage(KEYS.DEBTS, next);
   };
 
+  const updateBusinesses = (next: BusinessInvestment[]) => {
+    setBusinesses(next);
+    saveToStorage(KEYS.BUSINESSES, next);
+  };
+
   const updateDividends = (next: DividendRecord[]) => {
     setDividends(next);
     saveToStorage(KEYS.DIVIDENDS, next);
@@ -171,6 +200,11 @@ export default function App() {
   const updateNotes = (next: FinancialNote[]) => {
     setNotes(next);
     saveToStorage(KEYS.NOTES, next);
+  };
+
+  const updateDeficits = (next: DeficitAuditEntry[]) => {
+    setDeficits(next);
+    saveToStorage(KEYS.DEFICITS, next);
   };
 
   const handleUpdateSettings = (partial: Partial<AppSettings>) => {
@@ -182,24 +216,25 @@ export default function App() {
   };
 
   const handleToggleTheme = () => {
-    const nextTheme = settings.theme === 'light' ? 'dark' : 'light';
-    handleUpdateSettings({ theme: nextTheme });
+    handleUpdateSettings({ theme: settings.theme === 'light' ? 'dark' : 'light' });
   };
 
-  // 1. Transaction Handlers
+  const workingDaysRule = settings.workingDaysRule || 'mon_sat';
+  const notation = settings.numberNotation || 'indian';
+
+  // 1. Transaction CRUD
   const handleSaveTransaction = (
     txData: Omit<Transaction, 'id' | 'createdAt'>,
     existingId?: string
   ) => {
     if (existingId) {
-      const updated = transactions.map((t) =>
-        t.id === existingId ? { ...t, ...txData } : t
+      updateTransactions(
+        transactions.map((t) => (t.id === existingId ? { ...t, ...txData } : t))
       );
-      updateTransactions(updated);
     } else {
       const newTx: Transaction = {
         ...txData,
-        id: `tx-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         createdAt: new Date().toISOString(),
       };
       updateTransactions([newTx, ...transactions]);
@@ -215,7 +250,7 @@ export default function App() {
     setIsQuickAddOpen(true);
   };
 
-  // 2. Recurring Bill Handlers
+  // 2. Recurring Bills & Salary
   const handleAddRecurring = (item: Omit<RecurringItem, 'id'>) => {
     const newItem: RecurringItem = {
       ...item,
@@ -232,32 +267,80 @@ export default function App() {
     updateRecurring(recurring.filter((r) => r.id !== id));
   };
 
-  const handleMarkRecurringPaid = (item: RecurringItem) => {
-    const today = new Date().toISOString().split('T')[0];
+  const handleMarkRecurringPaid = (
+    item: RecurringItem,
+    actualAmount?: number,
+    paidDate?: string,
+    salaryPeriod?: string
+  ) => {
+    const effectiveDate = paidDate || getTodayIST();
+    const refForPeriod =
+      item.category === 'salary' && salaryPeriod ? `${salaryPeriod}-15` : effectiveDate;
+    const occ = getRecurringOccurrenceStatus(item, transactions, refForPeriod, workingDaysRule);
 
-    updateRecurring(
-      recurring.map((r) => (r.id === item.id ? { ...r, lastPaidDate: today } : r))
-    );
+    // Prevent accidental duplicate payment for an already-settled period
+    if (occ.status === 'paid') {
+      return;
+    }
+
+    const amountToRecord =
+      actualAmount !== undefined && Number.isFinite(actualAmount) && actualAmount > 0
+        ? Math.round(actualAmount * 100) / 100
+        : item.amount;
 
     const newTx: Transaction = {
-      id: `tx-rec-${Date.now()}`,
-      type: 'expense',
-      category: item.category as any,
-      title: `${item.title} (Bill Paid)`,
-      amount: item.amount,
-      date: today,
-      notes: `Payment for ${item.title}`,
+      id: `tx-rec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      type: item.type,
+      category: mapRecurringCategoryToTxCategory(item.category),
+      title:
+        item.category === 'salary'
+          ? `${item.title} (${salaryPeriod || occ.periodKey})`
+          : item.title,
+      amount: amountToRecord,
+      expectedAmount: item.amount,
+      date: effectiveDate,
+      expectedDate: occ.dueDateStr,
       recurringId: item.id,
+      recurringPeriodKey: occ.periodKey,
+      salaryPeriod: item.category === 'salary' ? salaryPeriod || occ.periodKey : undefined,
+      notes: `${item.type === 'income' ? 'Received' : 'Paid'} for ${occ.periodKey}`,
       createdAt: new Date().toISOString(),
     };
+
     updateTransactions([newTx, ...transactions]);
+    updateRecurring(
+      recurring.map((r) => (r.id === item.id ? { ...r, lastPaidDate: effectiveDate } : r))
+    );
   };
 
-  // 3. Lending & Loan Handlers
-  const handleAddLoan = (loan: Omit<LoanRecord, 'id' | 'repaymentHistory'>) => {
+  // 3. Lending & Loans
+  const handleAddLoan = (
+    loan: Omit<LoanRecord, 'id' | 'repaymentHistory'>,
+    recordCashOutflow: boolean
+  ) => {
+    const loanId = `loan-${Date.now()}`;
+    let disbursementTxId: string | undefined;
+
+    if (recordCashOutflow && loan.principalAmount > 0) {
+      disbursementTxId = `tx-loandisp-${Date.now()}`;
+      const disbTx: Transaction = {
+        id: disbursementTxId,
+        type: 'expense',
+        category: 'loan_disbursement',
+        title: `Loan given to ${loan.borrowerName}`,
+        amount: loan.principalAmount,
+        date: loan.startDate || getTodayIST(),
+        loanId,
+        notes: loan.notes || `Principal lent to ${loan.borrowerName}`,
+        createdAt: new Date().toISOString(),
+      };
+      updateTransactions([disbTx, ...transactions]);
+    }
+
     const newLoan: LoanRecord = {
       ...loan,
-      id: `loan-${Date.now()}`,
+      id: loanId,
+      disbursementTransactionId: disbursementTxId,
       repaymentHistory: [],
     };
     updateLoans([...loans, newLoan]);
@@ -275,14 +358,28 @@ export default function App() {
     const loan = loans.find((l) => l.id === loanId);
     if (!loan) return;
 
-    const repId = `rep-${Date.now()}`;
-    const newRepayment: LoanRepayment = { ...repayment, id: repId };
-
-    const newRemaining =
+    const interestPaid =
+      repayment.type === 'interest'
+        ? repayment.amount
+        : repayment.type === 'combined'
+        ? repayment.interestComponent || 0
+        : 0;
+    const principalPaid =
       repayment.type === 'principal'
-        ? Math.max(0, loan.remainingPrincipal - repayment.amount)
-        : loan.remainingPrincipal;
+        ? repayment.amount
+        : repayment.type === 'combined'
+        ? repayment.principalComponent || 0
+        : 0;
 
+    const repId = `rep-${Date.now()}`;
+    const newRepayment: LoanRepayment = {
+      ...repayment,
+      id: repId,
+      interestComponent: interestPaid,
+      principalComponent: principalPaid,
+    };
+
+    const newRemaining = Math.max(0, Math.round((loan.remainingPrincipal - principalPaid) * 100) / 100);
     const isCleared = newRemaining === 0;
 
     updateLoans(
@@ -292,132 +389,284 @@ export default function App() {
               ...l,
               remainingPrincipal: newRemaining,
               status: isCleared ? 'cleared' : l.status,
-              repaymentHistory: [newRepayment, ...l.repaymentHistory],
+              repaymentHistory: [newRepayment, ...(l.repaymentHistory || [])],
             }
           : l
       )
     );
 
-    const txCategory =
-      repayment.type === 'interest' ? 'loan_interest' : 'loan_principal';
-    const newTx: Transaction = {
-      id: `tx-loan-${Date.now()}`,
-      type: 'income',
-      category: txCategory,
-      title: `${repayment.type === 'interest' ? 'Interest' : 'Principal'} from ${loan.borrowerName}`,
-      amount: repayment.amount,
-      date: repayment.date,
-      notes: repayment.notes || `Repayment on loan of ${loan.borrowerName}`,
-      loanId: loan.id,
-      createdAt: new Date().toISOString(),
-    };
-    updateTransactions([newTx, ...transactions]);
-  };
+    const createdTxs: Transaction[] = [];
+    const nowIso = new Date().toISOString();
 
-  // 3b. Debt Handlers (Money Borrowed from others)
-  const handleAddDebt = (
-    debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>,
-    syncToWallet?: boolean
-  ) => {
-    const newDebt: DebtRecord = {
-      ...debt,
-      id: `debt-${Date.now()}`,
-      repaymentHistory: [],
-    };
-    updateDebts([...debts, newDebt]);
-
-    if (syncToWallet) {
-      const newTx: Transaction = {
-        id: `tx-debt-${Date.now()}`,
+    if (interestPaid > 0) {
+      createdTxs.push({
+        id: `tx-loanint-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         type: 'income',
-        category: 'other',
-        title: `Borrowed from ${debt.lenderName}`,
-        amount: debt.principalAmount,
-        date: debt.borrowDate,
-        notes: debt.notes || `Money borrowed from ${debt.lenderName}`,
-        createdAt: new Date().toISOString(),
-      };
-      updateTransactions([newTx, ...transactions]);
+        category: 'loan_interest',
+        title: `Interest from ${loan.borrowerName}`,
+        amount: interestPaid,
+        date: repayment.date,
+        loanId: loan.id,
+        notes: repayment.notes || `Interest for ${repayment.periodKey || repayment.date.slice(0, 7)}`,
+        createdAt: nowIso,
+      });
+    }
+
+    if (principalPaid > 0) {
+      createdTxs.push({
+        id: `tx-loanprin-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        type: 'income',
+        category: 'loan_principal',
+        title: `Principal returned by ${loan.borrowerName}`,
+        amount: principalPaid,
+        date: repayment.date,
+        loanId: loan.id,
+        notes: repayment.notes || `Principal repayment`,
+        createdAt: nowIso,
+      });
+    }
+
+    if (createdTxs.length > 0) {
+      updateTransactions([...createdTxs, ...transactions]);
     }
   };
 
-  const handleUpdateDebt = (id: string, updates: Partial<DebtRecord>) => {
-    updateDebts(debts.map((d) => (d.id === id ? { ...d, ...updates } : d)));
-  };
-
-  const handleDeleteDebt = (id: string) => {
-    updateDebts(debts.filter((d) => d.id !== id));
-  };
-
-  const handleLogDebtRepayment = (
-    debtId: string,
-    repayment: Omit<DebtRepayment, 'id'>,
-    syncToWallet?: boolean
+  // 4. Borrowed Money & Liabilities
+  const handleAddDebt = (
+    debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>,
+    recordCashInflow: boolean
   ) => {
+    const debtId = `debt-${Date.now()}`;
+    let borrowingTxId: string | undefined;
+
+    if (recordCashInflow && debt.borrowedAmount > 0) {
+      borrowingTxId = `tx-borrow-${Date.now()}`;
+      const tx: Transaction = {
+        id: borrowingTxId,
+        type: 'income',
+        category: 'borrowing_received',
+        title: `Borrowed from ${debt.lenderName}`,
+        amount: debt.borrowedAmount,
+        date: debt.borrowedDate || getTodayIST(),
+        debtId,
+        notes: debt.notes || `Borrowed funds received`,
+        createdAt: new Date().toISOString(),
+      };
+      updateTransactions([tx, ...transactions]);
+    }
+
+    const newDebt: DebtRecord = {
+      ...debt,
+      id: debtId,
+      borrowingTransactionId: borrowingTxId,
+      repaymentHistory: [],
+    };
+    updateDebts([...debts, newDebt]);
+  };
+
+  const handleLogDebtRepayment = (debtId: string, repayment: Omit<DebtRepayment, 'id'>) => {
     const debt = debts.find((d) => d.id === debtId);
     if (!debt) return;
 
-    const repId = `rep-debt-${Date.now()}`;
-    const newRepayment: DebtRepayment = { ...repayment, id: repId };
-    const newRemaining = Math.max(0, debt.remainingBalance - repayment.amount);
-    const isSettled = newRemaining === 0;
+    const prinPaid =
+      repayment.type === 'principal'
+        ? repayment.amount
+        : repayment.type === 'combined'
+        ? repayment.principalComponent || 0
+        : 0;
+    const intPaid =
+      repayment.type === 'interest'
+        ? repayment.amount
+        : repayment.type === 'combined'
+        ? repayment.interestComponent || 0
+        : 0;
+
+    const newRemaining = Math.max(0, Math.round((debt.remainingPrincipal - prinPaid) * 100) / 100);
+    const newRep: DebtRepayment = {
+      ...repayment,
+      id: `drep-${Date.now()}`,
+      principalComponent: prinPaid,
+      interestComponent: intPaid,
+    };
 
     updateDebts(
       debts.map((d) =>
         d.id === debtId
           ? {
               ...d,
-              remainingBalance: newRemaining,
-              status: isSettled ? 'settled' : d.status,
-              repaymentHistory: [newRepayment, ...d.repaymentHistory],
+              remainingPrincipal: newRemaining,
+              status: newRemaining === 0 ? 'cleared' : d.status,
+              repaymentHistory: [newRep, ...(d.repaymentHistory || [])],
             }
           : d
       )
     );
 
-    if (syncToWallet) {
-      const newTx: Transaction = {
-        id: `tx-repay-${Date.now()}`,
+    const createdTxs: Transaction[] = [];
+    const nowIso = new Date().toISOString();
+
+    if (prinPaid > 0) {
+      createdTxs.push({
+        id: `tx-debtprin-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         type: 'expense',
-        category: 'other',
-        title: `Returned to ${debt.lenderName}`,
-        amount: repayment.amount,
+        category: 'debt_principal',
+        title: `Debt principal paid to ${debt.lenderName}`,
+        amount: prinPaid,
         date: repayment.date,
-        notes: repayment.notes || `Repayment for borrowed debt to ${debt.lenderName}`,
-        createdAt: new Date().toISOString(),
-      };
-      updateTransactions([newTx, ...transactions]);
+        debtId: debt.id,
+        notes: repayment.notes || 'Borrowed principal repayment',
+        createdAt: nowIso,
+      });
+    }
+
+    if (intPaid > 0) {
+      createdTxs.push({
+        id: `tx-debtint-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        type: 'expense',
+        category: 'debt_interest',
+        title: `Debt interest paid to ${debt.lenderName}`,
+        amount: intPaid,
+        date: repayment.date,
+        debtId: debt.id,
+        notes: repayment.notes || 'Borrowed interest payment',
+        createdAt: nowIso,
+      });
+    }
+
+    if (createdTxs.length > 0) {
+      updateTransactions([...createdTxs, ...transactions]);
     }
   };
 
-  // 4. Dividend Handlers
-  const handleAddDividend = (div: Omit<DividendRecord, 'id'>) => {
+  const handleDeleteDebt = (id: string) => {
+    updateDebts(debts.filter((d) => d.id !== id));
+  };
+
+  // 5. Business & Dividends
+  const handleAddBusiness = (
+    biz: Omit<BusinessInvestment, 'id'>,
+    recordCashOutflow: boolean
+  ) => {
+    const bizId = `biz-${Date.now()}`;
+    const newBiz: BusinessInvestment = { ...biz, id: bizId };
+    updateBusinesses([...businesses, newBiz]);
+
+    if (recordCashOutflow && biz.capitalInvested > 0) {
+      const tx: Transaction = {
+        id: `tx-bizcap-${Date.now()}`,
+        type: 'expense',
+        category: 'investment',
+        title: `Capital invested in ${biz.businessName}`,
+        amount: biz.capitalInvested,
+        date: biz.startDate || getTodayIST(),
+        businessId: bizId,
+        notes: biz.notes || 'Business capital investment',
+        createdAt: new Date().toISOString(),
+      };
+      updateTransactions([tx, ...transactions]);
+    }
+  };
+
+  const handleDeleteBusiness = (id: string) => {
+    updateBusinesses(businesses.filter((b) => b.id !== id));
+  };
+
+  const handleAddDividendRecord = (
+    div: Omit<DividendRecord, 'id'>,
+    recordCashMovement: boolean
+  ) => {
     const newDivId = `div-${Date.now()}`;
+    const kind = div.recordKind || 'dividend';
+    const isReceived = (div.payoutStatus || 'received') === 'received';
+
+    let txId: string | undefined;
+    if (isReceived && recordCashMovement && div.dividendAmount > 0) {
+      txId = `tx-div-${Date.now()}`;
+      let tx: Transaction;
+      if (kind === 'capital_return') {
+        tx = {
+          id: txId,
+          type: 'income',
+          category: 'business_capital_return',
+          title: `${div.businessName} Capital Returned`,
+          amount: div.dividendAmount,
+          date: div.payoutDate,
+          dividendId: newDivId,
+          businessId: div.businessId,
+          notes: div.notes || 'Business capital returned',
+          createdAt: new Date().toISOString(),
+        };
+      } else if (kind === 'capital_invested') {
+        tx = {
+          id: txId,
+          type: 'expense',
+          category: 'investment',
+          title: `${div.businessName} Additional Capital`,
+          amount: div.dividendAmount,
+          date: div.payoutDate,
+          dividendId: newDivId,
+          businessId: div.businessId,
+          notes: div.notes || 'Additional capital invested',
+          createdAt: new Date().toISOString(),
+        };
+      } else {
+        tx = {
+          id: txId,
+          type: 'income',
+          category: 'dividend',
+          title: `${div.businessName} Dividend`,
+          amount: div.dividendAmount,
+          date: div.payoutDate,
+          dividendId: newDivId,
+          businessId: div.businessId,
+          notes: div.notes || `Dividend received from ${div.businessName}`,
+          createdAt: new Date().toISOString(),
+        };
+      }
+      updateTransactions([tx, ...transactions]);
+    }
+
     const newDiv: DividendRecord = {
       ...div,
       id: newDivId,
+      transactionId: txId,
     };
     updateDividends([newDiv, ...dividends]);
+  };
 
-    const newTx: Transaction = {
-      id: `tx-div-${Date.now()}`,
+  const handleMarkDividendReceived = (div: DividendRecord) => {
+    const receiveDate = getTodayIST();
+    const txId = `tx-div-${Date.now()}`;
+    const tx: Transaction = {
+      id: txId,
       type: 'income',
-      category: 'dividend',
-      title: `${div.businessName} Dividend`,
+      category: div.recordKind === 'capital_return' ? 'business_capital_return' : 'dividend',
+      title: `${div.businessName} ${
+        div.recordKind === 'capital_return' ? 'Capital Returned' : 'Dividend'
+      }`,
       amount: div.dividendAmount,
-      date: div.payoutDate,
-      notes: div.notes || `Dividend payout from ${div.businessName}`,
-      dividendId: newDivId,
+      date: receiveDate,
+      dividendId: div.id,
+      businessId: div.businessId,
+      notes: div.notes || 'Marked as received',
       createdAt: new Date().toISOString(),
     };
-    updateTransactions([newTx, ...transactions]);
+
+    updateTransactions([tx, ...transactions]);
+    updateDividends(
+      dividends.map((d) =>
+        d.id === div.id
+          ? { ...d, payoutStatus: 'received', payoutDate: receiveDate, transactionId: txId }
+          : d
+      )
+    );
   };
 
   const handleDeleteDividend = (id: string) => {
     updateDividends(dividends.filter((d) => d.id !== id));
   };
 
-  // 5. Notes Handlers
+  // 6. Notes
   const handleAddNote = (note: Omit<FinancialNote, 'id' | 'updatedAt'>) => {
     const newNote: FinancialNote = {
       ...note,
@@ -439,57 +688,76 @@ export default function App() {
     updateNotes(notes.filter((n) => n.id !== id));
   };
 
-  // 6. Emergency Document Vault Handlers (IndexedDB Driven)
+  // 7. IndexedDB Document Vault
   const handleAddDocument = async (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => {
     const newDoc: VaultDocument = {
       ...doc,
       id: `doc-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
-    await saveVaultDocument(newDoc);
-    setVaultDocuments((prev) => [newDoc, ...prev]);
+    const nextDocs = await saveVaultDocumentSafe(newDoc, vaultDocuments);
+    setVaultDocuments(nextDocs);
   };
 
   const handleDeleteDocument = async (id: string) => {
-    await deleteVaultDocument(id);
-    setVaultDocuments((prev) => prev.filter((d) => d.id !== id));
+    const nextDocs = await removeVaultDocumentSafe(id, vaultDocuments);
+    setVaultDocuments(nextDocs);
   };
 
-  // 7. Deficit Audit Handlers
+  // 8. Deficit Audits
   const handleSaveDeficitAudit = (entry: Omit<DeficitAuditEntry, 'id' | 'createdAt'>) => {
     const newAudit: DeficitAuditEntry = {
       ...entry,
       id: `def-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
-    const filtered = deficits.filter((d) => d.month !== entry.month);
-    const updated = [newAudit, ...filtered];
-    setDeficits(updated);
-    saveToStorage(KEYS.DEFICITS, updated);
+    updateDeficits([newAudit, ...deficits.filter((d) => d.month !== entry.month)]);
   };
 
+  const todayIST = getTodayIST();
   const urgentDueCount = useMemo(() => {
     return recurring.filter((item) => {
       if (item.status !== 'active') return false;
-      const due = getMonthlyDueStatus(item.dueDay, item.lastPaidDate);
-      return due.status === 'overdue' || due.status === 'due_today';
+      const occ = getRecurringOccurrenceStatus(item, transactions, todayIST, workingDaysRule);
+      return occ.status === 'overdue' || occ.status === 'due_today';
     }).length;
-  }, [recurring]);
+  }, [recurring, transactions, todayIST, workingDaysRule]);
 
-  // Contextual Smart Plus Action Handler
-  const handleSmartPlusClick = () => {
-    if (activeTab === 'dashboard' || activeTab === 'calendar') {
-      setEditingTransaction(null);
-      setQuickAddInitialDate(undefined);
-      setIsQuickAddOpen(true);
-    } else {
-      setExternalAddTrigger(Date.now());
-    }
+  const dataBundle: FinFlowDataBundle = useMemo(
+    () => ({
+      transactions,
+      recurring,
+      loans,
+      debts,
+      businesses,
+      dividends,
+      notes,
+      vault: vaultDocuments,
+      deficits,
+      settings,
+    }),
+    [
+      transactions,
+      recurring,
+      loans,
+      debts,
+      businesses,
+      dividends,
+      notes,
+      vaultDocuments,
+      deficits,
+      settings,
+    ]
+  );
+
+  const openQuickAddBlank = (initialDate?: string) => {
+    setEditingTransaction(null);
+    setQuickAddInitialDate(initialDate);
+    setIsQuickAddOpen(true);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 flex flex-col font-sans selection:bg-emerald-500/30 selection:text-emerald-700 dark:selection:text-emerald-300 transition-colors">
-      {/* 4-Digit Quick PIN Security Guard */}
+    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0B1120] text-[#172033] dark:text-slate-100 flex font-sans transition-colors">
       {isLocked && settings.isPinEnabled && (
         <PINLockScreen
           storedPin={settings.pin}
@@ -498,126 +766,207 @@ export default function App() {
         />
       )}
 
-      {/* Top Bar */}
-      <TopBar
-        currentCurrency={settings.currency}
-        onCurrencyChange={(curr: CurrencyCode) => handleUpdateSettings({ currency: curr })}
-        isPrivacyMode={settings.isPrivacyMode}
-        onTogglePrivacy={() => handleUpdateSettings({ isPrivacyMode: !settings.isPrivacyMode })}
-        currentTheme={settings.theme}
-        onToggleTheme={handleToggleTheme}
-        onLockApp={() => setIsLocked(true)}
+      {/* Desktop Left Sidebar */}
+      <SidebarNav
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onOpenQuickAdd={() => openQuickAddBlank()}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        urgentDueCount={urgentDueCount}
       />
 
-      {/* Offline Toast Banner */}
-      {!isOnline && (
-        <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-md">
-          <WifiOff className="w-4 h-4" />
-          <span>Offline Mode active — All your data is saved locally on this device.</span>
-        </div>
-      )}
+      {/* Right Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar
+          pageTitle={TAB_TITLES[activeTab]}
+          currentCurrency={settings.currency}
+          onCurrencyChange={(curr: CurrencyCode) => handleUpdateSettings({ currency: curr })}
+          isPrivacyMode={settings.isPrivacyMode}
+          onTogglePrivacy={() => handleUpdateSettings({ isPrivacyMode: !settings.isPrivacyMode })}
+          currentTheme={settings.theme}
+          onToggleTheme={handleToggleTheme}
+          onLockApp={() => setIsLocked(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenQuickAdd={() => openQuickAddBlank()}
+        />
 
-      {/* Main Viewport Container */}
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 pt-4 sm:pt-6">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            transactions={transactions}
-            recurring={recurring}
-            loans={loans}
-            debts={debts}
-            deficits={deficits}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onMarkRecurringPaid={handleMarkRecurringPaid}
-            onEditTransaction={handleEditTransaction}
-            onDeleteTransaction={handleDeleteTransaction}
-            onNavigateToTab={(tab) => setActiveTab(tab)}
-            onOpenQuickAdd={() => {
-              setEditingTransaction(null);
-              setQuickAddInitialDate(undefined);
-              setIsQuickAddOpen(true);
-            }}
-            onSaveDeficitAudit={handleSaveDeficitAudit}
-          />
+        {!isOnline && (
+          <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold flex items-center justify-center gap-2">
+            <WifiOff className="w-4 h-4" />
+            <span>Offline Mode — All data is stored locally on your device.</span>
+          </div>
         )}
 
-        {activeTab === 'bills' && (
-          <RecurringBillsView
-            recurring={recurring}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onAddRecurring={handleAddRecurring}
-            onUpdateRecurring={handleUpdateRecurringItem}
-            onDeleteRecurring={handleDeleteRecurring}
-            onMarkPaid={handleMarkRecurringPaid}
-            externalAddTrigger={externalAddTrigger}
-          />
-        )}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
+          {activeTab === 'overview' && (
+            <DashboardView
+              transactions={transactions}
+              recurring={recurring}
+              loans={loans}
+              debts={debts}
+              businesses={businesses}
+              dividends={dividends}
+              deficits={deficits}
+              openingBalance={settings.openingBalance}
+              workingDaysRule={workingDaysRule}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onMarkRecurringPaid={handleMarkRecurringPaid}
+              onEditTransaction={handleEditTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
+              onNavigateToTab={setActiveTab}
+              onOpenQuickAdd={() => openQuickAddBlank()}
+              onOpenOpeningBalanceSetup={() => setIsSettingsOpen(true)}
+              onSaveDeficitAudit={handleSaveDeficitAudit}
+            />
+          )}
 
-        {activeTab === 'loans' && (
-          <LendingDividendsView
-            loans={loans}
-            debts={debts}
-            dividends={dividends}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onAddLoan={handleAddLoan}
-            onUpdateLoan={handleUpdateLoan}
-            onDeleteLoan={handleDeleteLoan}
-            onLogRepayment={handleLogRepayment}
-            onAddDebt={handleAddDebt}
-            onUpdateDebt={handleUpdateDebt}
-            onDeleteDebt={handleDeleteDebt}
-            onLogDebtRepayment={handleLogDebtRepayment}
-            onAddDividend={handleAddDividend}
-            onDeleteDividend={handleDeleteDividend}
-            externalAddTrigger={externalAddTrigger}
-          />
-        )}
+          {activeTab === 'transactions' && (
+            <TransactionsView
+              transactions={transactions}
+              openingBalance={settings.openingBalance}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onOpenQuickAdd={() => openQuickAddBlank()}
+              onEditTransaction={handleEditTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
+            />
+          )}
 
-        {activeTab === 'vault' && (
-          <DocumentVaultView
-            documents={vaultDocuments}
-            onAddDocument={handleAddDocument}
-            onDeleteDocument={handleDeleteDocument}
-            externalAddTrigger={externalAddTrigger}
-          />
-        )}
+          {activeTab === 'lending' && (
+            <LendingView
+              loans={loans}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onAddLoan={handleAddLoan}
+              onUpdateLoan={handleUpdateLoan}
+              onDeleteLoan={handleDeleteLoan}
+              onLogRepayment={handleLogRepayment}
+            />
+          )}
 
-        {activeTab === 'notes' && (
-          <NotesTrackerView
-            notes={notes}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onAddNote={handleAddNote}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
-            externalAddTrigger={externalAddTrigger}
-          />
-        )}
+          {activeTab === 'business' && (
+            <BusinessView
+              businesses={businesses}
+              dividends={dividends}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onAddBusiness={handleAddBusiness}
+              onDeleteBusiness={handleDeleteBusiness}
+              onAddDividendRecord={handleAddDividendRecord}
+              onMarkDividendReceived={handleMarkDividendReceived}
+              onDeleteDividend={handleDeleteDividend}
+            />
+          )}
 
-        {activeTab === 'calendar' && (
-          <CalendarView
-            transactions={transactions}
-            recurring={recurring}
-            loans={loans}
-            debts={debts}
-            currency={settings.currency}
-            isPrivacyMode={settings.isPrivacyMode}
-            onOpenQuickAddWithDate={(date) => {
-              setEditingTransaction(null);
-              setQuickAddInitialDate(date);
-              setIsQuickAddOpen(true);
-            }}
-            onEditTransaction={handleEditTransaction}
-            onDeleteTransaction={handleDeleteTransaction}
-            onMarkRecurringPaid={handleMarkRecurringPaid}
-          />
-        )}
-      </main>
+          {activeTab === 'more' && (
+            <MoreHubView
+              onNavigate={setActiveTab}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              counts={{
+                urgentBills: urgentDueCount,
+                activeDebts: debts.filter((d) => d.status === 'active' && d.remainingPrincipal > 0)
+                  .length,
+                notesOpen: notes.filter((n) => n.status !== 'settled').length,
+                vaultDocs: vaultDocuments.length,
+              }}
+            />
+          )}
 
-      {/* Quick Add Modal */}
+          {activeTab === 'bills' && (
+            <RecurringBillsView
+              recurring={recurring}
+              transactions={transactions}
+              workingDaysRule={workingDaysRule}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onAddRecurring={handleAddRecurring}
+              onUpdateRecurring={handleUpdateRecurringItem}
+              onDeleteRecurring={handleDeleteRecurring}
+              onMarkPaid={handleMarkRecurringPaid}
+            />
+          )}
+
+          {activeTab === 'debts' && (
+            <BorrowedMoneyView
+              debts={debts}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onAddDebt={handleAddDebt}
+              onLogDebtRepayment={handleLogDebtRepayment}
+              onDeleteDebt={handleDeleteDebt}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              transactions={transactions}
+              recurring={recurring}
+              loans={loans}
+              debts={debts}
+              businesses={businesses}
+              dividends={dividends}
+              openingBalance={settings.openingBalance}
+              workingDaysRule={workingDaysRule}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+            />
+          )}
+
+          {activeTab === 'calendar' && (
+            <CalendarView
+              transactions={transactions}
+              recurring={recurring}
+              loans={loans}
+              openingBalance={settings.openingBalance}
+              workingDaysRule={workingDaysRule}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onOpenQuickAddWithDate={(d) => openQuickAddBlank(d)}
+              onEditTransaction={handleEditTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
+            />
+          )}
+
+          {activeTab === 'notes' && (
+            <NotesTrackerView
+              notes={notes}
+              currency={settings.currency}
+              notation={notation}
+              isPrivacyMode={settings.isPrivacyMode}
+              onAddNote={handleAddNote}
+              onUpdateNote={handleUpdateNote}
+              onDeleteNote={handleDeleteNote}
+            />
+          )}
+
+          {activeTab === 'vault' && (
+            <DocumentVaultView
+              documents={vaultDocuments}
+              onAddDocument={handleAddDocument}
+              onDeleteDocument={handleDeleteDocument}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Nav */}
+      <BottomNavBar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onOpenQuickAdd={() => openQuickAddBlank()}
+        urgentDueCount={urgentDueCount}
+      />
+
+      {/* Quick Add / Edit Transaction */}
       <QuickAddModal
         isOpen={isQuickAddOpen}
         onClose={() => {
@@ -633,7 +982,7 @@ export default function App() {
             ? ({
                 id: '',
                 type: 'expense',
-                category: 'rent',
+                category: 'groceries',
                 title: '',
                 amount: 0,
                 date: quickAddInitialDate,
@@ -644,21 +993,14 @@ export default function App() {
         currency={settings.currency}
       />
 
-      {/* Settings & Vault Modal */}
+      {/* Settings & Backups */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
+        dataBundle={dataBundle}
         onUpdateSettings={handleUpdateSettings}
         onDataRestored={reloadAllData}
-      />
-
-      {/* Fixed Bottom Navigation Bar with Contextual Smart Action */}
-      <BottomNavBar
-        activeTab={activeTab}
-        onTabChange={(tab) => setActiveTab(tab)}
-        onOpenQuickAdd={handleSmartPlusClick}
-        urgentDueCount={urgentDueCount}
       />
     </div>
   );

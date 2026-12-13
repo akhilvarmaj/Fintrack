@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, ArrowDownRight, ArrowUpRight, Calendar, Tag, FileText, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { Transaction, TransactionType, TransactionCategory, CurrencyCode } from '../types/finance';
 import { CATEGORY_LABELS, CURRENCY_SYMBOLS } from '../utils/formatters';
+import { getTodayIST, getCurrentMonthKeyIST } from '../utils/dates';
+import { ModalSheet } from './ui/Primitives';
 
 interface QuickAddModalProps {
   isOpen: boolean;
@@ -11,6 +13,32 @@ interface QuickAddModalProps {
   currency: CurrencyCode;
 }
 
+const INCOME_CATEGORIES: TransactionCategory[] = [
+  'salary',
+  'freelance',
+  'dividend',
+  'loan_interest',
+  'loan_principal',
+  'borrowing_received',
+  'business_capital_return',
+  'other',
+];
+
+const EXPENSE_CATEGORIES: TransactionCategory[] = [
+  'rent',
+  'utility',
+  'groceries',
+  'dining',
+  'subscription',
+  'health',
+  'travel',
+  'loan_disbursement',
+  'debt_principal',
+  'debt_interest',
+  'investment',
+  'other',
+];
+
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   isOpen,
   onClose,
@@ -18,156 +46,142 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   editingTransaction,
   currency,
 }) => {
-  const [type, setType] = useState<TransactionType>(editingTransaction?.type || 'expense');
-  const [amount, setAmount] = useState<string>(editingTransaction ? String(editingTransaction.amount) : '');
-  const [title, setTitle] = useState<string>(editingTransaction?.title || '');
-  const [category, setCategory] = useState<TransactionCategory>(
-    editingTransaction?.category || (type === 'income' ? 'salary' : 'rent')
-  );
-  const [date, setDate] = useState<string>(
-    editingTransaction?.date || new Date().toISOString().split('T')[0]
-  );
-  const [notes, setNotes] = useState<string>(editingTransaction?.notes || '');
+  // Always call hooks unconditionally before any early return
+  const [type, setType] = useState<TransactionType>('expense');
+  const [amount, setAmount] = useState<string>('');
+  const [title, setTitle] = useState<string>('');
+  const [category, setCategory] = useState<TransactionCategory>('groceries');
+  const [date, setDate] = useState<string>(getTodayIST());
+  const [salaryPeriod, setSalaryPeriod] = useState<string>(getCurrentMonthKeyIST());
+  const [fromAccount, setFromAccount] = useState<string>('');
+  const [toAccount, setToAccount] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
   const [error, setError] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setType(editingTransaction?.type || 'expense');
-      setAmount(editingTransaction ? String(editingTransaction.amount) : '');
-      setTitle(editingTransaction?.title || '');
-      setCategory(
-        editingTransaction?.category ||
-          (editingTransaction?.type === 'income' ? 'salary' : 'rent')
-      );
-      setDate(editingTransaction?.date || new Date().toISOString().split('T')[0]);
-      setNotes(editingTransaction?.notes || '');
-      setError('');
+    if (!isOpen) return;
+    setIsSubmitting(false);
+    setError('');
+    if (editingTransaction) {
+      setType(editingTransaction.type || 'expense');
+      setAmount(editingTransaction.amount ? String(editingTransaction.amount) : '');
+      setTitle(editingTransaction.title || '');
+      setCategory(editingTransaction.category || 'other');
+      setDate(editingTransaction.date || getTodayIST());
+      setSalaryPeriod(editingTransaction.salaryPeriod || (editingTransaction.date || getTodayIST()).slice(0, 7));
+      setFromAccount(editingTransaction.fromAccount || '');
+      setToAccount(editingTransaction.toAccount || '');
+      setNotes(editingTransaction.notes || '');
+    } else {
+      const today = getTodayIST();
+      setType('expense');
+      setAmount('');
+      setTitle('');
+      setCategory('groceries');
+      setDate(today);
+      setSalaryPeriod(today.slice(0, 7));
+      setFromAccount('');
+      setToAccount('');
+      setNotes('');
     }
   }, [isOpen, editingTransaction]);
 
-  const incomeCategories: TransactionCategory[] = [
-    'salary',
-    'dividend',
-    'loan_interest',
-    'loan_principal',
-    'freelance',
-    'other',
-  ];
+  if (!isOpen) return null;
 
-  const expenseCategories: TransactionCategory[] = [
-    'rent',
-    'utility',
-    'subscription',
-    'groceries',
-    'dining',
-    'health',
-    'travel',
-    'investment',
-    'other',
-  ];
+  const isEditingExisting = Boolean(editingTransaction && editingTransaction.id);
 
   const handleTypeSwitch = (newType: TransactionType) => {
     setType(newType);
+    setError('');
     if (newType === 'income') {
       setCategory('salary');
+    } else if (newType === 'expense') {
+      setCategory('groceries');
     } else {
-      setCategory('rent');
+      setCategory('internal_transfer');
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setError('Please enter a valid amount greater than 0');
-      return;
-    }
-    if (!title.trim()) {
-      setError('Please enter a description or payee name');
-      return;
-    }
+    if (isSubmitting) return;
 
+    const parsedAmount = parseFloat(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError('Enter a valid amount greater than 0.');
+      return;
+    }
+    if (!date) {
+      setError('Select a valid transaction date.');
+      return;
+    }
+    const resolvedTitle =
+      title.trim() || CATEGORY_LABELS[category] || (type === 'transfer' ? 'Internal Transfer' : 'Transaction');
+
+    setIsSubmitting(true);
     onSave(
       {
         type,
-        category,
-        title: title.trim(),
-        amount: parsedAmount,
+        category: type === 'transfer' ? 'internal_transfer' : category,
+        title: resolvedTitle,
+        amount: Math.round(parsedAmount * 100) / 100,
         date,
+        salaryPeriod: type === 'income' && category === 'salary' ? salaryPeriod : undefined,
+        fromAccount: type === 'transfer' ? fromAccount.trim() || undefined : undefined,
+        toAccount: type === 'transfer' ? toAccount.trim() || undefined : undefined,
         notes: notes.trim() || undefined,
       },
-      editingTransaction?.id
+      isEditingExisting ? editingTransaction!.id : undefined
     );
 
     onClose();
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-0 sm:p-4">
-      <div className="w-full max-w-lg app-card rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold font-display text-slate-900 dark:text-white">
-              {editingTransaction ? 'Edit Transaction' : 'Log New Transaction'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Update your income, dividends, loans, or daily expenses
-            </p>
+    <ModalSheet
+      isOpen={isOpen}
+      onClose={onClose}
+      title={isEditingExisting ? 'Edit Transaction' : 'New Transaction'}
+      subtitle="Cash balances and reports update immediately"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 text-[#DC5555] border border-red-200 dark:border-red-500/30 text-xs sm:text-sm">
+            {error}
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        )}
+
+        {/* Segmented Type Selector */}
+        <div className="grid grid-cols-3 gap-1 p-1 bg-[#F1F5F9] dark:bg-slate-800 rounded-xl">
+          {[
+            { key: 'expense', label: 'Expense' },
+            { key: 'income', label: 'Income' },
+            { key: 'transfer', label: 'Transfer' },
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleTypeSwitch(item.key as TransactionType)}
+              className={`min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
+                type === item.key
+                  ? 'bg-white dark:bg-[#111827] text-[#172033] dark:text-white shadow-xs'
+                  : 'text-[#667085] dark:text-slate-400'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto no-scrollbar space-y-4">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs sm:text-sm">
-              {error}
-            </div>
-          )}
-
-          {/* Type Segmented Selector */}
-          <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <button
-              type="button"
-              onClick={() => handleTypeSwitch('income')}
-              className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
-                type === 'income'
-                  ? 'btn-3d btn-3d-emerald text-white'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <ArrowDownRight className="w-4 h-4" />
-              Income Inflow
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTypeSwitch('expense')}
-              className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
-                type === 'expense'
-                  ? 'btn-3d btn-3d-amber text-white'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              Expense Outflow
-            </button>
-          </div>
-
-          {/* Amount Input with big numeric font */}
+        {/* Amount & Date Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Amount
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Amount ({currency})
             </label>
             <div className="relative flex items-center">
-              <span className="absolute left-4 text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              <span className="absolute left-3.5 text-lg font-mono-numbers font-semibold text-[#667085]">
                 {CURRENCY_SYMBOLS[currency]}
               </span>
               <input
@@ -180,100 +194,138 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   setError('');
                 }}
                 placeholder="0.00"
-                className="w-full h-14 pl-12 pr-4 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-2xl sm:text-3xl font-bold font-mono text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                className="w-full h-12 pl-9 pr-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xl font-mono-numbers font-semibold text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
                 autoFocus
+                required
               />
             </div>
           </div>
 
-          {/* Title */}
           <div>
-            <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Title / Description
-            </label>
-            <div className="relative flex items-center">
-              <FileText className="absolute left-3.5 w-5 h-5 text-slate-400" />
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setError('');
-                }}
-                placeholder={
-                  type === 'income'
-                    ? 'e.g. October Salary / Cafe Dividend'
-                    : 'e.g. House Rent / BESCOM Power Bill'
-                }
-                className="w-full h-12 pl-11 pr-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-          </div>
-
-          {/* Category Picker */}
-          <div>
-            <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Tag className="w-4 h-4" /> Category
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto no-scrollbar p-1">
-              {(type === 'income' ? incomeCategories : expenseCategories).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-left truncate border transition ${
-                    category === cat
-                      ? 'bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold'
-                      : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  {CATEGORY_LABELS[cat] || cat}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Date Picker */}
-          <div>
-            <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-4 h-4" /> Date
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              {category === 'salary' ? 'Actual Receipt Date' : 'Date'}
             </label>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full h-12 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
+              className="w-full h-12 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+              required
             />
           </div>
+        </div>
 
-          {/* Notes */}
+        {/* Category (Only shown for Income or Expense) */}
+        {type !== 'transfer' && (
           <div>
-            <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              Additional Notes (Optional)
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Category
             </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              placeholder="e.g. Credited via HDFC IMPS, ref #88123"
-              className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none resize-none"
-            />
-          </div>
-
-          {/* Submit CTA */}
-          <div className="pt-2">
-            <button
-              type="submit"
-              className={`btn-3d w-full py-3.5 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 ${
-                type === 'income' ? 'btn-3d-emerald' : 'btn-3d-amber'
-              }`}
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as TransactionCategory)}
+              className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
             >
-              <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
-              <span>{editingTransaction ? 'Update Transaction' : 'Save Record'}</span>
-            </button>
+              {(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((cat) => (
+                <option key={cat} value={cat}>
+                  {CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
           </div>
-        </form>
-      </div>
-    </div>
+        )}
+
+        {/* Salary Period (Context-specific: only when Salary is selected) */}
+        {type === 'income' && category === 'salary' && (
+          <div>
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Earned Salary Period (Month)
+            </label>
+            <input
+              type="month"
+              value={salaryPeriod}
+              onChange={(e) => setSalaryPeriod(e.target.value)}
+              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+            />
+            <p className="text-[11px] text-[#667085] dark:text-slate-400 mt-1">
+              Cash balance updates on the actual receipt date above; salary reports can group by either date or earned period.
+            </p>
+          </div>
+        )}
+
+        {/* Transfer Accounts (Context-specific: only when Transfer is selected) */}
+        {type === 'transfer' && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+                From Account
+              </label>
+              <input
+                type="text"
+                value={fromAccount}
+                onChange={(e) => setFromAccount(e.target.value)}
+                placeholder="e.g. HDFC Savings"
+                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+                To Account
+              </label>
+              <input
+                type="text"
+                value={toAccount}
+                onChange={(e) => setToAccount(e.target.value)}
+                placeholder="e.g. Cash Wallet"
+                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Description */}
+        <div>
+          <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            Description
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={
+              type === 'income'
+                ? 'e.g. December Salary, Consulting Fee'
+                : type === 'transfer'
+                ? 'e.g. Bank to Cash ATM Withdrawal'
+                : 'e.g. Groceries, Electricity Bill, Rent'
+            }
+            className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+          />
+        </div>
+
+        {/* Notes */}
+        <div>
+          <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            Notes (Optional)
+          </label>
+          <input
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Reference number or details"
+            className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="ft-btn ft-btn-primary w-full h-12 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{isEditingExisting ? 'Update Transaction' : 'Save Transaction'}</span>
+        </button>
+      </form>
+    </ModalSheet>
   );
 };

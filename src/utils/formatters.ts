@@ -1,4 +1,13 @@
 import { CurrencyCode, TransactionCategory, RecurringCategory } from '../types/finance';
+import {
+  getLastWorkingDayOfMonth as getLastWorkingDayIST,
+  formatFriendlyDate as formatFriendlyDateIST,
+  getTodayIST,
+  clampDayToMonth,
+  formatDateOnly,
+  diffCalendarDays,
+  WorkingDaysRule,
+} from './dates';
 
 export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
   INR: '₹',
@@ -7,30 +16,18 @@ export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
   GBP: '£',
 };
 
-/**
- * Calculates the last working day of a given month.
- * Working days: Monday (1) through Saturday (6).
- * Sunday (0) is non-working. If the month ends on a Sunday, it falls on Saturday.
- */
-export function getLastWorkingDayOfMonth(year: number, month: number): {
+export function getLastWorkingDayOfMonth(
+  year: number,
+  month: number,
+  workingDaysRule: WorkingDaysRule = 'mon_sat',
+  manualOverrideDate?: string
+): {
   dateStr: string;
   dayName: string;
   dayNum: number;
+  isManualOverride: boolean;
 } {
-  // month is 0-indexed: 0=Jan, 11=Dec
-  const lastDate = new Date(year, month + 1, 0); // Last calendar day of month
-  const dayOfWeek = lastDate.getDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
-
-  if (dayOfWeek === 0) {
-    // Sunday is off -> roll back to Saturday
-    lastDate.setDate(lastDate.getDate() - 1);
-  }
-
-  const finalDay = lastDate.getDate();
-  const dayName = lastDate.toLocaleDateString('en-US', { weekday: 'long' });
-  const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(finalDay).padStart(2, '0')}`;
-
-  return { dateStr, dayName, dayNum: finalDay };
+  return getLastWorkingDayIST(year, month, workingDaysRule, manualOverrideDate);
 }
 
 export function formatCurrency(
@@ -39,7 +36,8 @@ export function formatCurrency(
   options?: { compact?: boolean; hideSymbol?: boolean; notation?: 'indian' | 'standard' }
 ): string {
   const { compact = false, hideSymbol = false, notation = 'indian' } = options || {};
-  const symbol = hideSymbol ? '' : `${CURRENCY_SYMBOLS[currency]} `;
+  const symbol = hideSymbol ? '' : `${CURRENCY_SYMBOLS[currency]}`;
+  if (!Number.isFinite(amount)) return `${symbol} —`;
   const absAmount = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';
 
@@ -52,15 +50,15 @@ export function formatCurrency(
         return `${sign}${symbol}${(absAmount / 100000).toFixed(2)} L`;
       }
       if (absAmount >= 1000) {
-        return `${sign}${symbol}${(absAmount / 1000).toFixed(1)} k`;
+        return `${sign}${symbol}${(absAmount / 1000).toFixed(1)}K`;
       }
       return `${sign}${symbol}${absAmount.toLocaleString('en-IN')}`;
     } else {
       if (absAmount >= 1000000) {
-        return `${sign}${symbol}${(absAmount / 1000000).toFixed(2)} M`;
+        return `${sign}${symbol}${(absAmount / 1000000).toFixed(2)}M`;
       }
       if (absAmount >= 1000) {
-        return `${sign}${symbol}${(absAmount / 1000).toFixed(1)} k`;
+        return `${sign}${symbol}${(absAmount / 1000).toFixed(1)}K`;
       }
       return `${sign}${symbol}${absAmount.toLocaleString('en-US')}`;
     }
@@ -82,85 +80,56 @@ export function formatCurrency(
 }
 
 export function formatFriendlyDate(dateStr: string): string {
-  if (!dateStr) return '';
-  const date = new Date(dateStr + 'T00:00:00');
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const diffTime = date.getTime() - today.getTime();
-  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-
-  if (diffDays === 0) return 'Today';
-  if (diffDays === -1) return 'Yesterday';
-  if (diffDays === 1) return 'Tomorrow';
-
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
-  });
+  return formatFriendlyDateIST(dateStr);
 }
 
+/**
+ * Legacy-compatible helper now backed by Asia/Kolkata timezone and proper month-end clamping.
+ */
 export function getMonthlyDueStatus(
   dueDay: number,
   lastPaidDate?: string,
-  isLastWorkingDay?: boolean
+  isLastWorkingDay?: boolean,
+  workingDaysRule: WorkingDaysRule = 'mon_sat'
 ): {
   status: 'paid' | 'due_today' | 'due_soon' | 'overdue' | 'upcoming';
   daysDiff: number;
   dueDateStr: string;
 } {
-  const today = new Date();
-  const currentYear = today.getFullYear();
-  const currentMonth = today.getMonth();
-  const currentDay = today.getDate();
+  const todayStr = getTodayIST();
+  const [currentYear, currentMonth] = todayStr.split('-').map(Number);
 
-  // If salary is on last working day, calculate dynamic target day
-  let actualDueDay = dueDay;
+  let actualDueDay = clampDayToMonth(currentYear, currentMonth, dueDay || 1);
   if (isLastWorkingDay) {
-    const lwd = getLastWorkingDayOfMonth(currentYear, currentMonth);
+    const lwd = getLastWorkingDayOfMonth(currentYear, currentMonth - 1, workingDaysRule);
     actualDueDay = lwd.dayNum;
   }
 
+  const dueDateStr = formatDateOnly(currentYear, currentMonth, actualDueDay);
+
   if (lastPaidDate) {
     const [pYear, pMonth] = lastPaidDate.split('-').map(Number);
-    if (pYear === currentYear && pMonth === currentMonth + 1) {
+    if (pYear === currentYear && pMonth === currentMonth) {
       return {
         status: 'paid',
         daysDiff: 0,
-        dueDateStr: `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(
-          actualDueDay
-        ).padStart(2, '0')}`,
+        dueDateStr,
       };
     }
   }
 
-  const targetDate = new Date(currentYear, currentMonth, actualDueDay);
-  targetDate.setHours(0, 0, 0, 0);
-  const todayZero = new Date(currentYear, currentMonth, currentDay);
-  todayZero.setHours(0, 0, 0, 0);
-
-  const daysDiff = Math.round((targetDate.getTime() - todayZero.getTime()) / (1000 * 60 * 60 * 24));
-  const dueDateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(
-    actualDueDay
-  ).padStart(2, '0')}`;
-
-  if (daysDiff === 0) {
-    return { status: 'due_today', daysDiff: 0, dueDateStr };
-  } else if (daysDiff < 0) {
-    return { status: 'overdue', daysDiff: Math.abs(daysDiff), dueDateStr };
-  } else if (daysDiff <= 4) {
-    return { status: 'due_soon', daysDiff, dueDateStr };
-  } else {
-    return { status: 'upcoming', daysDiff, dueDateStr };
-  }
+  const rawDiff = diffCalendarDays(dueDateStr, todayStr);
+  if (rawDiff === 0) return { status: 'due_today', daysDiff: 0, dueDateStr };
+  if (rawDiff < 0) return { status: 'overdue', daysDiff: Math.abs(rawDiff), dueDateStr };
+  if (rawDiff <= 4) return { status: 'due_soon', daysDiff: rawDiff, dueDateStr };
+  return { status: 'upcoming', daysDiff: rawDiff, dueDateStr };
 }
 
 export function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 B';
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const k = 1024;
   const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
@@ -168,26 +137,32 @@ export const CATEGORY_LABELS: Record<TransactionCategory, string> = {
   salary: 'Salary Income',
   dividend: 'Business Dividend',
   loan_interest: 'Loan Interest Received',
-  loan_principal: 'Loan Principal Repayment',
+  loan_principal: 'Loan Principal Returned',
+  loan_disbursement: 'Loan Disbursed',
+  borrowing_received: 'Borrowed Money Received',
+  debt_principal: 'Debt Principal Repaid',
+  debt_interest: 'Debt Interest Paid',
+  business_capital_return: 'Business Capital Returned',
+  internal_transfer: 'Internal Transfer',
   freelance: 'Freelance & Consulting',
-  rent: 'House / Office Rent',
-  utility: 'Utility Bill (Power/Water/Gas)',
-  subscription: 'Digital Subscription',
+  rent: 'Rent & Housing',
+  utility: 'Utility Bill',
+  subscription: 'Subscription',
   groceries: 'Groceries & Essentials',
-  dining: 'Food & Dining Out',
+  dining: 'Food & Dining',
   health: 'Medical & Healthcare',
   travel: 'Commute & Travel',
-  investment: 'Capital Investment',
-  other: 'General Expense',
+  investment: 'Business / Capital Invested',
+  other: 'Other',
 };
 
 export const RECURRING_CATEGORY_LABELS: Record<RecurringCategory, string> = {
-  salary: 'Salary Credit (Last Working Day)',
+  salary: 'Salary Credit',
   freelance: 'Recurring Inflow',
   dividend: 'Recurring Dividend',
   rent: 'Rent & Lease',
   utility: 'Utilities & Bills',
-  subscription: 'Recurring Subscriptions',
+  subscription: 'Subscriptions',
   loan_emi: 'Loan / EMI Commitment',
   insurance: 'Insurance Policy',
   other: 'Other Recurring',

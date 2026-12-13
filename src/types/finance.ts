@@ -1,10 +1,18 @@
-export type TransactionType = 'income' | 'expense';
+import { WorkingDaysRule } from '../utils/dates';
+
+export type TransactionType = 'income' | 'expense' | 'transfer';
 
 export type TransactionCategory =
   | 'salary'
   | 'dividend'
   | 'loan_interest'
   | 'loan_principal'
+  | 'loan_disbursement'
+  | 'borrowing_received'
+  | 'debt_principal'
+  | 'debt_interest'
+  | 'business_capital_return'
+  | 'internal_transfer'
   | 'freelance'
   | 'rent'
   | 'utility'
@@ -22,11 +30,19 @@ export interface Transaction {
   category: TransactionCategory;
   title: string;
   amount: number;
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (actual cash/receipt/payment date in IST)
   notes?: string;
   recurringId?: string;
+  recurringPeriodKey?: string; // e.g. '2026-12', '2026-W50', '2026'
+  expectedAmount?: number;
+  salaryPeriod?: string; // YYYY-MM (earned salary month when distinct from receipt date)
+  expectedDate?: string; // YYYY-MM-DD (expected credit/due date)
   loanId?: string;
+  debtId?: string;
   dividendId?: string;
+  businessId?: string;
+  fromAccount?: string;
+  toAccount?: string;
   createdAt: string;
 }
 
@@ -42,7 +58,7 @@ export type RecurringCategory =
   | 'insurance'
   | 'other';
 
-export type Frequency = 'monthly' | 'quarterly' | 'yearly';
+export type Frequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom';
 
 export interface RecurringItem {
   id: string;
@@ -51,10 +67,15 @@ export interface RecurringItem {
   category: RecurringCategory;
   amount: number;
   frequency: Frequency;
-  dueDay: number; // 1 to 31 (ignored if isLastWorkingDay is true)
-  isLastWorkingDay?: boolean; // For salary: credits on last working day (Mon-Sat)
+  customIntervalDays?: number; // used when frequency === 'custom'
+  dueDay: number; // 1 to 31 (clamped to month length; for weekly 1=Mon..7=Sun)
+  isLastWorkingDay?: boolean; // For salary: credits on last working day
+  workingDaysRule?: WorkingDaysRule; // 'mon_sat' | 'mon_fri'
+  manualDueOverrideByPeriod?: Record<string, string>; // periodKey -> YYYY-MM-DD
+  skippedPeriods?: string[]; // periodKeys explicitly marked skipped
+  anchorDate?: string; // YYYY-MM-DD anchor for quarterly/yearly/custom
   autoReminderDays: number;
-  lastPaidDate?: string; // YYYY-MM-DD
+  lastPaidDate?: string; // YYYY-MM-DD (legacy fallback)
   billingEntity?: string;
   status: 'active' | 'paused';
   notes?: string;
@@ -64,8 +85,12 @@ export interface LoanRepayment {
   id: string;
   date: string; // YYYY-MM-DD
   amount: number;
-  type: 'interest' | 'principal';
+  type: 'interest' | 'principal' | 'combined';
+  interestComponent?: number;
+  principalComponent?: number;
+  periodKey?: string; // YYYY-MM
   notes?: string;
+  transactionId?: string;
 }
 
 export interface LoanRecord {
@@ -74,46 +99,70 @@ export interface LoanRecord {
   phone?: string;
   principalAmount: number;
   remainingPrincipal: number;
-  interestRatePercent: number; // base monthly interest %
+  interestRatePercent: number; // monthly interest %
+  interestCalculationMethod?: 'simple_monthly' | 'fixed_monthly';
   monthlyInterestDueDay: number; // 1 to 31
   currentMonthInterestOverride?: number; // Variable interest for current cycle
+  interestOverridesByMonth?: Record<string, number>; // YYYY-MM -> overridden expected interest
   recurring: boolean; // Recurs every month until stopped
-  startDate: string; // YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD actual disbursement date
+  firstInterestDueDate?: string; // YYYY-MM-DD explicit first due date
+  disbursementTransactionId?: string;
   notes?: string;
   status: 'active' | 'paused' | 'cleared';
   repaymentHistory: LoanRepayment[];
-}
-
-export interface DividendRecord {
-  id: string;
-  businessName: string;
-  investedCapital: number;
-  payoutDate: string; // YYYY-MM-DD
-  dividendAmount: number;
-  yieldPercent?: number;
-  notes?: string;
 }
 
 export interface DebtRepayment {
   id: string;
   date: string; // YYYY-MM-DD
   amount: number;
-  paymentMode?: 'cash' | 'bank_transfer' | 'upi' | 'other';
+  type: 'interest' | 'principal' | 'combined';
+  interestComponent?: number;
+  principalComponent?: number;
   notes?: string;
+  transactionId?: string;
 }
 
 export interface DebtRecord {
   id: string;
-  lenderName: string; // Who you borrowed money from
+  lenderName: string;
   phone?: string;
-  principalAmount: number; // Total amount borrowed
-  remainingBalance: number; // Balance left to return
-  borrowDate: string; // YYYY-MM-DD
-  dueDate: string; // Agreed return date YYYY-MM-DD
-  interestRatePercent?: number; // Optional interest (default 0 for personal loans)
-  status: 'active' | 'settled' | 'overdue';
+  borrowedAmount: number;
+  remainingPrincipal: number;
+  interestRatePercent: number; // monthly %
+  monthlyDueDay?: number;
+  borrowedDate: string; // YYYY-MM-DD
+  firstDueDate?: string; // YYYY-MM-DD
+  borrowingTransactionId?: string;
+  status: 'active' | 'paused' | 'cleared';
   notes?: string;
   repaymentHistory: DebtRepayment[];
+}
+
+export interface BusinessInvestment {
+  id: string;
+  businessName: string;
+  capitalInvested: number;
+  capitalReturned: number;
+  expectedMonthlyReturn?: number;
+  startDate: string; // YYYY-MM-DD
+  status: 'active' | 'exited';
+  notes?: string;
+}
+
+export interface DividendRecord {
+  id: string;
+  businessId?: string;
+  businessName: string;
+  investedCapital: number;
+  payoutDate: string; // YYYY-MM-DD
+  dividendAmount: number;
+  payoutStatus?: 'received' | 'expected';
+  recordKind?: 'dividend' | 'capital_return' | 'capital_invested';
+  yieldPercent?: number;
+  notes?: string;
+  transactionId?: string;
 }
 
 export type NoteStatus = 'todo' | 'in_progress' | 'settled';
@@ -124,14 +173,6 @@ export interface NoteComment {
   text: string;
   createdAt: string;
 }
-
-export interface TodoChecklistItem {
-  id: string;
-  text: string;
-  completed: boolean;
-}
-
-export type NoteType = 'note' | 'todo' | 'task';
 
 export interface FinancialNote {
   id: string;
@@ -144,10 +185,6 @@ export interface FinancialNote {
   tags?: string[];
   comments: NoteComment[];
   updatedAt: string;
-  // Versatile Daily Task & To-Do extensions
-  isTodo?: boolean;
-  checklist?: TodoChecklistItem[];
-  category?: 'financial' | 'general' | 'shopping' | 'work' | 'personal';
 }
 
 export type VaultCategory =
@@ -164,7 +201,7 @@ export interface VaultDocument {
   category: VaultCategory;
   tags: string[];
   fileName: string;
-  fileType: string; // e.g. 'image/jpeg', 'application/pdf', 'application/vnd.openxmlformats...'
+  fileType: string;
   fileSize: number; // in bytes
   fileData: string; // Base64 data URL
   expiryDate?: string;
@@ -187,11 +224,16 @@ export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
 
 export interface AppSettings {
   pin: string;
-  masterPassword: string; // Emergency master password to unlock if PIN forgotten
+  masterPassword: string;
   isPinEnabled: boolean;
   theme: 'light' | 'dark';
   currency: CurrencyCode;
-  numberNotation: 'indian' | 'standard'; // Lakh/Crore vs Thousand/Million
-  isPrivacyMode: boolean; // Blurs balances
+  numberNotation: 'indian' | 'standard';
+  isPrivacyMode: boolean;
+  openingBalance?: number;
+  openingBalanceDate?: string; // YYYY-MM-DD
+  workingDaysRule?: WorkingDaysRule;
+  timezone?: string;
+  dataSchemaVersion?: number;
   lastBackupDate?: string;
 }

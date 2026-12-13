@@ -1,153 +1,100 @@
 import { VaultDocument } from '../types/finance';
 
-const DB_NAME = 'finflow_vault_indexed_db';
+const DB_NAME = 'finflow_vault_db';
 const DB_VERSION = 1;
-const STORE_NAME = 'vault_documents';
+const STORE_NAME = 'documents';
 
-function openDatabase(): Promise<IDBDatabase> {
+function hasIndexedDB(): boolean {
+  return typeof indexedDB !== 'undefined';
+}
+
+function openVaultDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB is not supported in this environment.'));
+    if (!hasIndexedDB()) {
+      reject(new Error('IndexedDB unavailable'));
       return;
     }
-
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
+    request.onupgradeneeded = () => {
+      const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
     };
-
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error || new Error('Failed to open Vault IndexedDB'));
   });
 }
 
-/**
- * Retrieve all vault documents from IndexedDB
- */
-export async function getAllVaultDocuments(): Promise<VaultDocument[]> {
+export async function getAllVaultDocumentsFromIDB(): Promise<VaultDocument[]> {
+  if (!hasIndexedDB()) return [];
   try {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
+    const db = await openVaultDB();
+    return await new Promise<VaultDocument[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
-
-      req.onsuccess = () => {
-        resolve(req.result as VaultDocument[] || []);
-      };
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => resolve((req.result as VaultDocument[]) || []);
+      req.onerror = () => reject(req.error || new Error('Failed to read Vault documents'));
     });
   } catch (err) {
-    console.error('Failed to get vault documents from IndexedDB, falling back:', err);
+    console.warn('IndexedDB Vault read fallback:', err);
     return [];
   }
 }
 
-/**
- * Store or update a vault document in IndexedDB
- */
-export async function saveVaultDocument(doc: VaultDocument): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.put(doc);
-
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-/**
- * Save multiple documents at once (used during JSON restore)
- */
-export async function saveMultipleVaultDocuments(docs: VaultDocument[]): Promise<void> {
-  if (!docs.length) return;
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    for (const doc of docs) {
-      store.put(doc);
-    }
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Delete a single document by ID from IndexedDB
- */
-export async function deleteVaultDocument(id: string): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.delete(id);
-
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-/**
- * Clear all vault documents from IndexedDB
- */
-export async function clearAllVaultDocuments(): Promise<void> {
+export async function putVaultDocumentInIDB(doc: VaultDocument): Promise<boolean> {
+  if (!hasIndexedDB()) return false;
   try {
-    const db = await openDatabase();
-    return new Promise((resolve, reject) => {
+    const db = await openVaultDB();
+    return await new Promise<boolean>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.clear();
-
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      const req = store.put(doc);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error || new Error('Failed to save Vault document'));
     });
   } catch (err) {
-    console.error('Failed to clear vault IndexedDB:', err);
+    console.warn('IndexedDB Vault write fallback:', err);
+    return false;
   }
 }
 
-/**
- * Migrate legacy documents stored in localStorage to IndexedDB
- * to ensure files are never lost on reload or capped by 5MB limit.
- */
-export async function migrateLegacyLocalStorageVault(): Promise<VaultDocument[]> {
+export async function deleteVaultDocumentFromIDB(id: string): Promise<boolean> {
+  if (!hasIndexedDB()) return false;
   try {
-    // Check legacy storage keys
-    const legacyRaw = localStorage.getItem('finflow_vault_v3');
-    let legacyDocs: VaultDocument[] = [];
-    if (legacyRaw) {
-      try {
-        legacyDocs = JSON.parse(legacyRaw);
-      } catch {}
-    }
-
-    // Get current IndexedDB documents
-    const idbDocs = await getAllVaultDocuments();
-
-    // If legacy documents exist that are not yet in IDB, migrate them
-    if (legacyDocs && legacyDocs.length > 0) {
-      const idbIds = new Set(idbDocs.map((d) => d.id));
-      const toMigrate = legacyDocs.filter((d) => !idbIds.has(d.id));
-
-      if (toMigrate.length > 0) {
-        await saveMultipleVaultDocuments(toMigrate);
-        idbDocs.push(...toMigrate);
-      }
-
-      // Clear heavy Base64 payload from localStorage to free up quota
-      localStorage.removeItem('finflow_vault_v3');
-    }
-
-    return idbDocs;
+    const db = await openVaultDB();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.delete(id);
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error || new Error('Failed to delete Vault document'));
+    });
   } catch (err) {
-    console.error('Vault migration failed:', err);
-    return [];
+    console.warn('IndexedDB Vault delete fallback:', err);
+    return false;
+  }
+}
+
+export async function replaceAllVaultDocumentsInIDB(docs: VaultDocument[]): Promise<boolean> {
+  if (!hasIndexedDB()) return false;
+  try {
+    const db = await openVaultDB();
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const clearReq = store.clear();
+      clearReq.onsuccess = () => {
+        for (const doc of docs) {
+          store.put(doc);
+        }
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error('Failed to replace Vault documents'));
+    });
+  } catch (err) {
+    console.warn('IndexedDB Vault replace fallback:', err);
+    return false;
   }
 }

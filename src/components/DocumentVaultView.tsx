@@ -1,49 +1,40 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import {
   FileText,
   Upload,
   Search,
-  Plus,
   Trash2,
   Download,
   Eye,
-  Tag,
-  Calendar,
   X,
   FileCheck,
   FileSpreadsheet,
   Image as ImageIcon,
   CheckCircle2,
   AlertCircle,
-  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { VaultDocument, VaultCategory } from '../types/finance';
-import { formatFileSize, formatFriendlyDate } from '../utils/formatters';
+import { formatFileSize } from '../utils/formatters';
+import { formatFriendlyDate } from '../utils/dates';
+import { ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
 
 interface DocumentVaultViewProps {
   documents: VaultDocument[];
-  onAddDocument: (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => void;
-  onDeleteDocument: (id: string) => void;
-  externalAddTrigger?: number;
+  onAddDocument: (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => Promise<void> | void;
+  onDeleteDocument: (id: string) => Promise<void> | void;
 }
 
 export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
   documents,
   onAddDocument,
   onDeleteDocument,
-  externalAddTrigger,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | VaultCategory>('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<VaultDocument | null>(null);
-
-  React.useEffect(() => {
-    if (externalAddTrigger) {
-      resetForm();
-      setIsUploadModalOpen(true);
-    }
-  }, [externalAddTrigger]);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<VaultDocument | null>(null);
 
   // Form State
   const [title, setTitle] = useState('');
@@ -58,16 +49,28 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
     dataUrl: string;
   } | null>(null);
   const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const resetForm = () => {
+    setTitle('');
+    setCategory('identity');
+    setTagsInput('');
+    setExpiryDate('');
+    setNotes('');
+    setSelectedFile(null);
+    setFormError('');
+    setIsSaving(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Check size limit: max 12 MB for local storage safety
-    if (file.size > 12 * 1024 * 1024) {
-      setFormError('File size is larger than 12MB. Please select a smaller document.');
+    if (file.size > 15 * 1024 * 1024) {
+      setFormError('File exceeds the 15 MB per-document browser storage limit.');
       return;
     }
 
@@ -81,7 +84,6 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
         dataUrl,
       });
       if (!title) {
-        // Auto-fill title with filename without extension
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setTitle(cleanName);
       }
@@ -90,78 +92,77 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      setFormError('Please select a file to upload');
+      setFormError('Please select a file to upload.');
       return;
     }
     if (!title.trim()) {
-      setFormError('Please enter a document title');
+      setFormError('Please enter a document title.');
       return;
     }
 
-    const tags = tagsInput
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
+    setIsSaving(true);
+    try {
+      const tags = tagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
 
-    onAddDocument({
-      title: title.trim(),
-      category,
-      tags,
-      fileName: selectedFile.name,
-      fileType: selectedFile.type,
-      fileSize: selectedFile.size,
-      fileData: selectedFile.dataUrl,
-      expiryDate: expiryDate || undefined,
-      notes: notes.trim() || undefined,
-    });
+      await onAddDocument({
+        title: title.trim(),
+        category,
+        tags,
+        fileName: selectedFile.name,
+        fileType: selectedFile.type,
+        fileSize: selectedFile.size,
+        fileData: selectedFile.dataUrl,
+        expiryDate: expiryDate || undefined,
+        notes: notes.trim() || undefined,
+      });
 
-    setIsUploadModalOpen(false);
-    resetForm();
+      setIsUploadModalOpen(false);
+      resetForm();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const resetForm = () => {
-    setTitle('');
-    setCategory('identity');
-    setTagsInput('');
-    setExpiryDate('');
-    setNotes('');
-    setSelectedFile(null);
-    setFormError('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  };
-
-  // Filtered documents
-  const filteredDocs = documents.filter((doc) => {
-    const matchesCategory = selectedCategory === 'all' || doc.category === selectedCategory;
+  const filteredDocs = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
-    if (!query) return matchesCategory;
+    return documents.filter((doc) => {
+      const matchesCategory = selectedCategory === 'all' || doc.category === selectedCategory;
+      if (!query) return matchesCategory;
+      const matchesSearch =
+        doc.title.toLowerCase().includes(query) ||
+        doc.fileName.toLowerCase().includes(query) ||
+        (doc.tags || []).some((t) => t.toLowerCase().includes(query)) ||
+        (doc.notes && doc.notes.toLowerCase().includes(query));
+      return matchesCategory && matchesSearch;
+    });
+  }, [documents, selectedCategory, searchQuery]);
 
-    const matchesSearch =
-      doc.title.toLowerCase().includes(query) ||
-      doc.fileName.toLowerCase().includes(query) ||
-      doc.tags.some((t) => t.toLowerCase().includes(query)) ||
-      (doc.notes && doc.notes.toLowerCase().includes(query));
-
-    return matchesCategory && matchesSearch;
-  });
+  const totalBytes = useMemo(
+    () => documents.reduce((s, d) => s + (d.fileSize || 0), 0),
+    [documents]
+  );
 
   const getFileIcon = (fileType: string) => {
     if (fileType.startsWith('image/')) {
-      return <ImageIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
+      return <ImageIcon className="w-5 h-5 text-[#159A72]" />;
     }
     if (fileType.includes('pdf')) {
-      return <FileText className="w-5 h-5 text-rose-600 dark:text-rose-400" />;
+      return <FileText className="w-5 h-5 text-[#DC5555]" />;
     }
     if (fileType.includes('sheet') || fileType.includes('excel') || fileType.includes('csv')) {
-      return <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />;
+      return <FileSpreadsheet className="w-5 h-5 text-[#159A72]" />;
     }
-    return <FileCheck className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />;
+    return <FileCheck className="w-5 h-5 text-[#3B82F6]" />;
   };
 
   const handleDownload = (doc: VaultDocument) => {
+    if (!doc.fileData) return;
     const a = document.createElement('a');
     a.href = doc.fileData;
     a.download = doc.fileName;
@@ -171,397 +172,362 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 pb-24 animate-fadeIn">
-      {/* Header Banner */}
-      <div className="app-card rounded-3xl p-6 relative overflow-hidden">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              Emergency Document Vault
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold font-display text-slate-900 dark:text-white mt-1">
-              {documents.length} Safe Documents Stored
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Encrypted locally on device & fully backed up in 1-click JSON
-            </p>
+    <div className="space-y-6 pb-24 lg:pb-10">
+      {/* Header */}
+      <SurfaceCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="text-xs font-medium text-[#667085] dark:text-slate-400 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#159A72]" />
+            <span>IndexedDB Offline Document Vault</span>
           </div>
+          <h2 className="text-xl font-semibold text-[#172033] dark:text-white mt-0.5">
+            {documents.length} {documents.length === 1 ? 'document' : 'documents'} ·{' '}
+            {formatFileSize(totalBytes)}
+          </h2>
+          <p className="text-xs text-[#667085] dark:text-slate-400 mt-1">
+            Stored locally in IndexedDB and included inside complete JSON backups
+          </p>
+        </div>
 
-          <button
-            onClick={() => {
-              resetForm();
-              setIsUploadModalOpen(true);
-            }}
-            className="btn-3d btn-3d-emerald px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
-          >
-            <Upload className="w-4 h-4 stroke-[2.5]" />
-            <span>Upload File</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            resetForm();
+            setIsUploadModalOpen(true);
+          }}
+          className="ft-btn ft-btn-primary h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
+        >
+          <Upload className="w-4 h-4" />
+          <span>Upload Document</span>
+        </button>
+      </SurfaceCard>
+
+      {/* Search + Category Filter */}
+      <div className="space-y-3">
+        <div className="relative flex items-center">
+          <Search className="absolute left-3.5 w-4 h-4 text-[#667085]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by title, filename, policy number, or tag..."
+            className="w-full h-11 pl-10 pr-9 bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 text-[#667085] hover:text-[#172033]"
+              aria-label="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            { key: 'all', label: 'All Docs' },
+            { key: 'identity', label: 'Identity' },
+            { key: 'vehicle', label: 'Vehicle' },
+            { key: 'insurance', label: 'Insurance' },
+            { key: 'property', label: 'Property' },
+            { key: 'financial', label: 'Tax & Bank' },
+            { key: 'other', label: 'Other' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setSelectedCategory(tab.key as any)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                selectedCategory === tab.key
+                  ? 'bg-[#172B4D] text-white border-[#172B4D] dark:bg-[#3B82F6] dark:border-[#3B82F6]'
+                  : 'bg-white dark:bg-[#111827] text-[#667085] dark:text-slate-400 border-[#E7EBF0] dark:border-slate-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Real-time Search Bar */}
-      <div className="relative flex items-center">
-        <Search className="absolute left-4 w-5 h-5 text-slate-400" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search by title, tag (e.g. Driving License, RC, Insurance)..."
-          className="w-full h-12 pl-12 pr-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
-        />
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3.5 text-slate-400 hover:text-slate-600 p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-
-      {/* Category Pills */}
-      <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700/60 overflow-x-auto no-scrollbar">
-        {[
-          { key: 'all', label: 'All Docs' },
-          { key: 'identity', label: 'Identity / ID' },
-          { key: 'vehicle', label: 'Vehicle & License' },
-          { key: 'insurance', label: 'Insurance' },
-          { key: 'financial', label: 'Tax & Bank' },
-          { key: 'other', label: 'Other' },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setSelectedCategory(tab.key as any)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
-              selectedCategory === tab.key
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-bold'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* Documents List */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {filteredDocs.length === 0 ? (
-          <div className="app-card p-10 rounded-3xl text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-              <FileCheck className="w-7 h-7" />
-            </div>
-            <div>
-              <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                {searchQuery ? 'No Documents Match Search' : 'No Emergency Documents Stored'}
-              </h4>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                Upload photos of your Driving License, Passport, RC, medical cards, or tax spreadsheets
-                for instant offline access.
-              </p>
-            </div>
-            <button
-              onClick={() => {
-                resetForm();
-                setIsUploadModalOpen(true);
-              }}
-              className="btn-3d btn-3d-emerald px-5 py-3 rounded-2xl text-sm font-bold inline-flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Upload Emergency Doc</span>
-            </button>
-          </div>
+          <EmptyState
+            icon={<FileCheck className="w-6 h-6" />}
+            title={searchQuery ? 'No matching documents' : 'Your Document Vault is empty'}
+            description="Store PDFs, ID cards, insurance policies, and spreadsheets locally for instant offline access."
+            actionLabel={searchQuery ? undefined : 'Upload First Document'}
+            onAction={
+              searchQuery
+                ? undefined
+                : () => {
+                    resetForm();
+                    setIsUploadModalOpen(true);
+                  }
+            }
+          />
         ) : (
           filteredDocs.map((doc) => (
-            <div
-              key={doc.id}
-              className="app-card p-4 sm:p-5 rounded-2xl flex items-center justify-between gap-3 hover:border-slate-300 dark:hover:border-slate-700 transition"
-            >
+            <SurfaceCard key={doc.id} className="p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 flex items-center justify-center shrink-0">
                   {getFileIcon(doc.fileType)}
                 </div>
-                <div className="truncate">
-                  <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                <div className="min-w-0">
+                  <h4 className="text-sm font-semibold text-[#172033] dark:text-white truncate">
                     {doc.title}
                   </h4>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
+                  <div className="text-xs text-[#667085] dark:text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                     <span>{formatFileSize(doc.fileSize)}</span>
                     <span>·</span>
                     <span>{formatFriendlyDate(doc.createdAt)}</span>
                     {doc.expiryDate && (
                       <>
                         <span>·</span>
-                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                          Expires: {doc.expiryDate}
+                        <span className="text-[#D99A32] font-medium">
+                          Expires {doc.expiryDate}
                         </span>
                       </>
                     )}
+                    {!doc.fileData && (
+                      <span className="text-[#DC5555] font-medium">Missing file payload</span>
+                    )}
                   </div>
-                  {doc.tags && doc.tags.length > 0 && (
-                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                      {doc.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
+                  type="button"
                   onClick={() => setPreviewDoc(doc)}
-                  className="p-2 text-slate-600 dark:text-slate-300 hover:text-emerald-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  title="Preview Document"
+                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] dark:text-slate-300 hover:text-[#172033] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  aria-label="Preview document"
                 >
-                  <Eye className="w-5 h-5" />
+                  <Eye className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDownload(doc)}
-                  className="p-2 text-slate-600 dark:text-slate-300 hover:text-cyan-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  title="Download File"
+                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] dark:text-slate-300 hover:text-[#3B82F6] hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  aria-label="Download document"
                 >
-                  <Download className="w-5 h-5" />
+                  <Download className="w-4 h-4" />
                 </button>
                 <button
-                  onClick={() => {
-                    if (window.confirm(`Delete document "${doc.title}"?`)) {
-                      onDeleteDocument(doc.id);
-                    }
-                  }}
-                  className="p-2 text-slate-400 hover:text-rose-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                  title="Delete Document"
+                  type="button"
+                  onClick={() => setConfirmDeleteDoc(doc)}
+                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] hover:text-[#DC5555] hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  aria-label="Delete document"
                 >
-                  <Trash2 className="w-5 h-5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
-            </div>
+            </SurfaceCard>
           ))
         )}
       </div>
 
-      {/* Upload Document Modal */}
-      {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-lg app-card rounded-3xl p-6 shadow-2xl flex flex-col max-h-[92vh]">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                Upload to Emergency Vault
-              </h3>
-              <button
-                onClick={() => setIsUploadModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Upload Modal */}
+      <ModalSheet
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        title="Upload to Document Vault"
+      >
+        <form onSubmit={handleFormSubmit} className="space-y-4">
+          {formError && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-xs text-[#DC5555] flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
             </div>
+          )}
 
-            <form onSubmit={handleFormSubmit} className="pt-4 overflow-y-auto no-scrollbar space-y-4">
-              {formError && (
-                <div className="p-3 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs sm:text-sm flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              {/* File Selector Zone */}
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 rounded-2xl p-6 text-center cursor-pointer transition bg-slate-50 dark:bg-slate-800/40"
-              >
-                <Upload className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto mb-2" />
-                {selectedFile ? (
-                  <div>
-                    <span className="text-sm font-bold text-slate-900 dark:text-white block">
-                      {selectedFile.name}
-                    </span>
-                    <span className="text-xs text-slate-500 mt-1 block">
-                      {formatFileSize(selectedFile.size)} · Tap to replace
-                    </span>
-                  </div>
-                ) : (
-                  <div>
-                    <span className="text-sm font-bold text-slate-900 dark:text-white block">
-                      Tap to choose photo, PDF, Excel or Word doc
-                    </span>
-                    <span className="text-xs text-slate-500 mt-1 block">
-                      Supports JPG, PNG, PDF, XLSX, DOCX (up to 12MB)
-                    </span>
-                  </div>
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </div>
-
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className="border-2 border-dashed border-[#E7EBF0] dark:border-slate-700 hover:border-[#3B82F6] rounded-2xl p-6 text-center cursor-pointer transition-colors bg-[#F6F8FB] dark:bg-slate-800/40"
+          >
+            <Upload className="w-7 h-7 text-[#172B4D] dark:text-blue-400 mx-auto mb-2" />
+            {selectedFile ? (
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Document Title
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Driving License, Car Insurance Policy, PAN Card"
-                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
-                  required
-                />
+                <span className="text-sm font-semibold text-[#172033] dark:text-white block">
+                  {selectedFile.name}
+                </span>
+                <span className="text-xs text-[#667085] mt-1 block">
+                  {formatFileSize(selectedFile.size)} · Tap to replace
+                </span>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Category
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as VaultCategory)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
-                  >
-                    <option value="identity">Identity Card / Passport / License</option>
-                    <option value="vehicle">Vehicle & RC</option>
-                    <option value="insurance">Insurance Policy</option>
-                    <option value="financial">Tax / Bank Statement</option>
-                    <option value="property">Property / Rent Lease</option>
-                    <option value="other">Other Document</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Expiry Date (Optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={expiryDate}
-                    onChange={(e) => setExpiryDate(e.target.value)}
-                    className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none"
-                  />
-                </div>
-              </div>
-
+            ) : (
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-                  <Tag className="w-4 h-4" /> Tags (Comma separated)
-                </label>
-                <input
-                  type="text"
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="e.g. DL, License, Emergency, Car"
-                  className="w-full h-11 px-3.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none"
-                />
+                <span className="text-sm font-semibold text-[#172033] dark:text-white block">
+                  Choose photo, PDF, Word, or spreadsheet
+                </span>
+                <span className="text-xs text-[#667085] mt-1 block">Max 15 MB per file</span>
               </div>
-
-              <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Notes / Policy / Number Details
-                </label>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={2}
-                  placeholder="e.g. License Number KA-03-2021..., renewal helpline 1800..."
-                  className="w-full p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none resize-none"
-                />
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  className="btn-3d btn-3d-emerald w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
-                >
-                  <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
-                  <span>Save Document to Vault</span>
-                </button>
-              </div>
-            </form>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+              onChange={handleFileChange}
+              className="hidden"
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Document Title
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Health Insurance Policy, PAN Card"
+              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as VaultCategory)}
+                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+              >
+                <option value="identity">Identity / ID</option>
+                <option value="vehicle">Vehicle & RC</option>
+                <option value="insurance">Insurance</option>
+                <option value="financial">Tax & Bank</option>
+                <option value="property">Property / Lease</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+                Expiry Date (Optional)
+              </label>
+              <input
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Tags (comma separated)
+            </label>
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="e.g. Policy, Tax, Emergency"
+              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              Notes
+            </label>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              rows={2}
+              placeholder="Policy number or renewal details..."
+              className="w-full p-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none resize-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="ft-btn ft-btn-primary w-full h-12 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>{isSaving ? 'Saving to Vault...' : 'Save Document'}</span>
+          </button>
+        </form>
+      </ModalSheet>
 
       {/* Preview Modal */}
-      {previewDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-2xl app-card rounded-3xl p-6 shadow-2xl flex flex-col max-h-[92vh]">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                  {previewDoc.title}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {previewDoc.fileName} · {formatFileSize(previewDoc.fileSize)}
+      <ModalSheet
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        title={previewDoc?.title || 'Preview'}
+        subtitle={
+          previewDoc ? `${previewDoc.fileName} · ${formatFileSize(previewDoc.fileSize)}` : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {previewDoc && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-center min-h-[240px]">
+              {!previewDoc.fileData ? (
+                <p className="text-sm text-[#DC5555]">
+                  This document metadata has no attached binary payload.
                 </p>
-              </div>
-              <button
-                onClick={() => setPreviewDoc(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="py-4 flex-1 overflow-auto flex items-center justify-center">
-              {previewDoc.fileType.startsWith('image/') ? (
+              ) : previewDoc.fileType.startsWith('image/') ? (
                 <img
                   src={previewDoc.fileData}
                   alt={previewDoc.title}
-                  className="max-h-[60vh] max-w-full rounded-xl object-contain border border-slate-200 dark:border-slate-800"
+                  className="max-h-[58vh] max-w-full rounded-xl object-contain border border-[#E7EBF0] dark:border-slate-800"
                 />
               ) : previewDoc.fileType.includes('pdf') ? (
                 <iframe
                   src={previewDoc.fileData}
                   title={previewDoc.title}
-                  className="w-full h-[60vh] rounded-xl border border-slate-200 dark:border-slate-800"
+                  className="w-full h-[58vh] rounded-xl border border-[#E7EBF0] dark:border-slate-800"
                 />
               ) : (
-                <div className="text-center p-8">
-                  <div className="w-16 h-16 rounded-2xl bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center mx-auto mb-3">
-                    <FileSpreadsheet className="w-8 h-8" />
-                  </div>
-                  <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                    {previewDoc.fileName}
-                  </h4>
-                  <p className="text-sm text-slate-500 mt-1 mb-4">
-                    Office / Spreadsheet files can be downloaded directly to open in your device's
-                    apps.
+                <div className="text-center p-6 space-y-3">
+                  <FileSpreadsheet className="w-10 h-10 text-[#3B82F6] mx-auto" />
+                  <p className="text-sm text-[#667085] dark:text-slate-400">
+                    Download this file to view it in its native spreadsheet or office app.
                   </p>
-                  <button
-                    onClick={() => handleDownload(previewDoc)}
-                    className="btn-3d btn-3d-cyan px-5 py-2.5 rounded-xl text-sm font-bold inline-flex items-center gap-2"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download File</span>
-                  </button>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-800">
-              <div className="text-xs text-slate-500">
-                {previewDoc.notes && <p className="italic">Note: {previewDoc.notes}</p>}
-              </div>
-              <button
-                onClick={() => handleDownload(previewDoc)}
-                className="btn-3d btn-3d-emerald px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5"
-              >
-                <Download className="w-4 h-4" />
-                <span>Save to Device</span>
-              </button>
-            </div>
+            {previewDoc.notes && (
+              <p className="text-xs text-[#667085] dark:text-slate-400">
+                Notes: {previewDoc.notes}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleDownload(previewDoc)}
+              className="ft-btn ft-btn-primary w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download {previewDoc.fileName}</span>
+            </button>
           </div>
-        </div>
-      )}
+        )}
+      </ModalSheet>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDeleteDoc)}
+        title="Delete Document?"
+        message={
+          confirmDeleteDoc
+            ? `Permanently delete "${confirmDeleteDoc.title}" from the Document Vault?`
+            : ''
+        }
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDeleteDoc) onDeleteDocument(confirmDeleteDoc.id);
+          setConfirmDeleteDoc(null);
+        }}
+        onCancel={() => setConfirmDeleteDoc(null)}
+      />
     </div>
   );
 };

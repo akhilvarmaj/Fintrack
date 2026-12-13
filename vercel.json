@@ -33,15 +33,6 @@
       ]
     },
     {
-      "source": "/manifest.json",
-      "headers": [
-        {
-          "key": "Content-Type",
-          "value": "application/manifest+json"
-        }
-      ]
-    },
-    {
       "source": "/assets/(.*)",
       "headers": [
         {

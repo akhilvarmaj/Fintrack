@@ -6,16 +6,40 @@
   :root {
     --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --ft-bg: #F6F8FB;
+    --ft-surface: #FFFFFF;
+    --ft-surface-muted: #F1F5F9;
+    --ft-navy: #172B4D;
+    --ft-blue: #3B82F6;
+    --ft-text: #172033;
+    --ft-text-secondary: #667085;
+    --ft-border: #E7EBF0;
+    --ft-positive: #159A72;
+    --ft-negative: #DC5555;
+    --ft-warning: #D99A32;
     font-size: 16px;
+  }
+
+  .dark {
+    --ft-bg: #0B1120;
+    --ft-surface: #111827;
+    --ft-surface-muted: #1E293B;
+    --ft-navy: #F8FAFC;
+    --ft-blue: #60A5FA;
+    --ft-text: #F8FAFC;
+    --ft-text-secondary: #94A3B8;
+    --ft-border: #1E293B;
   }
 
   body {
     font-family: var(--font-body);
+    background-color: var(--ft-bg);
+    color: var(--ft-text);
     -webkit-tap-highlight-color: transparent;
-    user-select: none;
     overscroll-behavior-y: none;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.18s ease, color 0.18s ease;
   }
 
   h1, h2, h3, h4, h5, h6, .font-display {
@@ -26,84 +50,46 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-/* 3D Tactile Interactive Buttons */
-.btn-3d {
-  position: relative;
-  transition: transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.12s cubic-bezier(0.16, 1, 0.3, 1), filter 0.12s ease;
-  transform: translateY(0);
-}
-
-.btn-3d:active {
-  transform: translateY(2px) scale(0.985);
-}
-
-.btn-3d-emerald {
-  background: linear-gradient(135deg, #059669 0%, #047857 100%);
-  color: #FFFFFF;
-  box-shadow: 0 3px 0 #064E3B, 0 6px 16px -2px rgba(5, 150, 105, 0.35);
-}
-.btn-3d-emerald:active {
-  box-shadow: 0 1px 0 #064E3B, 0 2px 6px rgba(5, 150, 105, 0.2);
-}
-
-.btn-3d-cyan {
-  background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
-  color: #FFFFFF;
-  box-shadow: 0 3px 0 #075985, 0 6px 16px -2px rgba(2, 132, 199, 0.35);
-}
-.btn-3d-cyan:active {
-  box-shadow: 0 1px 0 #075985, 0 2px 6px rgba(2, 132, 199, 0.2);
-}
-
-.btn-3d-amber {
-  background: linear-gradient(135deg, #D97706 0%, #B45309 100%);
-  color: #FFFFFF;
-  box-shadow: 0 3px 0 #78350F, 0 6px 16px -2px rgba(217, 119, 6, 0.35);
-}
-.btn-3d-amber:active {
-  box-shadow: 0 1px 0 #78350F, 0 2px 6px rgba(217, 119, 6, 0.2);
-}
-
-.btn-3d-violet {
-  background: linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%);
-  color: #FFFFFF;
-  box-shadow: 0 3px 0 #4C1D95, 0 6px 16px -2px rgba(124, 58, 237, 0.35);
-}
-.btn-3d-violet:active {
-  box-shadow: 0 1px 0 #4C1D95, 0 2px 6px rgba(124, 58, 237, 0.2);
-}
-
-.btn-3d-neutral {
-  background: #FFFFFF;
-  color: #0F172A;
-  border: 1px solid #CBD5E1;
-  box-shadow: 0 3px 0 #94A3B8, 0 4px 10px rgba(0, 0, 0, 0.05);
-}
-.dark .btn-3d-neutral {
-  background: #1E293B;
-  color: #F8FAFC;
-  border-color: #334155;
-  box-shadow: 0 3px 0 #0F172A, 0 4px 10px rgba(0, 0, 0, 0.4);
-}
-.btn-3d-neutral:active {
-  box-shadow: 0 1px 0 #94A3B8;
-}
-.dark .btn-3d-neutral:active {
-  box-shadow: 0 1px 0 #0F172A;
-}
-
-/* Card Surfaces for Light & Dark */
-.app-card {
+/* Single-elevation crisp surface */
+.ft-card {
   background-color: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+  border: 1px solid #E7EBF0;
 }
-.dark .app-card {
-  background: linear-gradient(180deg, rgba(26, 34, 52, 0.8) 0%, rgba(15, 23, 42, 0.9) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+.dark .ft-card {
+  background-color: #111827;
+  border-color: #1E293B;
+}
+
+/* Subtle interactive button transitions */
+.ft-btn {
+  transition: background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ft-btn:active {
+  transform: scale(0.985);
+}
+
+.ft-btn-primary {
+  background-color: #172B4D;
+  color: #FFFFFF;
+}
+.ft-btn-primary:hover {
+  background-color: #1F3864;
+}
+.dark .ft-btn-primary {
+  background-color: #3B82F6;
+  color: #FFFFFF;
+}
+.dark .ft-btn-primary:hover {
+  background-color: #2563EB;
 }
 
 /* Smooth No-Scrollbar Utility */
@@ -115,7 +101,9 @@
   scrollbar-width: none;
 }
 
-.smooth-scroll {
-  -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
