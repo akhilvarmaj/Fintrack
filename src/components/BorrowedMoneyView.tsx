@@ -1,10 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { Landmark, Plus, CheckCircle2, Trash2, History } from 'lucide-react';
+import {
+  Landmark,
+  Handshake,
+  Plus,
+  CheckCircle2,
+  Trash2,
+  History,
+  Info,
+  Home,
+  Car,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { DebtRecord, DebtRepayment, CurrencyCode } from '../types/finance';
 import { formatCurrency } from '../utils/formatters';
 import { getTodayIST, formatFriendlyDate } from '../utils/dates';
 import { calculateDebtMetrics } from '../utils/financeEngine';
-import { ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { Button, ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import {
+  NumericStepper,
+  RadialDial,
+  SegmentedTabs,
+  TactileSlider,
+  TactileSwitch,
+} from './ui/InteractiveControls';
 
 interface BorrowedMoneyViewProps {
   debts: DebtRecord[];
@@ -14,6 +33,19 @@ interface BorrowedMoneyViewProps {
   onAddDebt: (debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>, recordCashInflow: boolean) => void;
   onLogDebtRepayment: (debtId: string, repayment: Omit<DebtRepayment, 'id'>) => void;
   onDeleteDebt: (id: string) => void;
+  onNavigateLending?: () => void;
+  totalLentOutstanding?: number;
+}
+
+function getLoanIcon(lenderName: string) {
+  const low = lenderName.toLowerCase();
+  if (low.includes('home') || low.includes('house') || low.includes('mortgage')) {
+    return <Home className="w-4.5 h-4.5" />;
+  }
+  if (low.includes('car') || low.includes('auto') || low.includes('bike')) {
+    return <Car className="w-4.5 h-4.5" />;
+  }
+  return <Landmark className="w-4.5 h-4.5" />;
 }
 
 export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
@@ -24,16 +56,21 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
   onAddDebt,
   onLogDebtRepayment,
   onDeleteDebt,
+  onNavigateLending,
+  totalLentOutstanding = 0,
 }) => {
   const todayIST = getTodayIST();
   const summary = useMemo(() => calculateDebtMetrics(debts), [debts]);
+
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'cleared'>('all');
+  const [showSimulator, setShowSimulator] = useState(false);
+  const [simPayment, setSimPayment] = useState(0);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [repayDebt, setRepayDebt] = useState<DebtRecord | null>(null);
   const [historyDebt, setHistoryDebt] = useState<DebtRecord | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DebtRecord | null>(null);
 
-  // Add Debt Form
   const [lenderName, setLenderName] = useState('');
   const [borrowedAmount, setBorrowedAmount] = useState('');
   const [interestRatePercent, setInterestRatePercent] = useState('0');
@@ -42,7 +79,6 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
   const [recordCashInflow, setRecordCashInflow] = useState(true);
   const [debtNotes, setDebtNotes] = useState('');
 
-  // Repay Form
   const [repayType, setRepayType] = useState<'principal' | 'interest' | 'combined'>('principal');
   const [prinAmt, setPrinAmt] = useState('');
   const [intAmt, setIntAmt] = useState('');
@@ -52,6 +88,38 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
 
   const fmt = (val: number) =>
     isPrivacyMode ? '••••••' : formatCurrency(val, currency, { notation });
+
+  const filteredDebts = useMemo(() => {
+    return debts.filter((d) => {
+      if (statusFilter === 'active') return d.status !== 'cleared' && d.remainingPrincipal > 0;
+      if (statusFilter === 'cleared') return d.status === 'cleared' || d.remainingPrincipal === 0;
+      return true;
+    });
+  }, [debts, statusFilter]);
+
+  const payoffPct =
+    summary.totalBorrowed > 0
+      ? Math.round((summary.totalPrincipalRepaid / summary.totalBorrowed) * 100)
+      : 0;
+
+  const clampedSim = Math.min(summary.totalOutstandingLiability, Math.max(0, simPayment));
+  const simRemaining = Math.max(0, summary.totalOutstandingLiability - clampedSim);
+  const simPayoffPct =
+    summary.totalBorrowed > 0
+      ? Math.round(((summary.totalPrincipalRepaid + clampedSim) / summary.totalBorrowed) * 100)
+      : 0;
+  const simStep = Math.max(500, Math.round((summary.totalOutstandingLiability || 10000) / 30));
+
+  const openAddModal = () => {
+    setLenderName('');
+    setBorrowedAmount('');
+    setInterestRatePercent('0');
+    setBorrowedDate(todayIST);
+    setMonthlyDueDay('5');
+    setRecordCashInflow(true);
+    setDebtNotes('');
+    setIsAddOpen(true);
+  };
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,150 +170,341 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-5">
+      {/* Header matching Screen 4 */}
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-semibold text-[#172033] dark:text-white">
-            Borrowed Money & Liabilities
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111827] dark:text-[#F8FAFC]">
+            Loans &amp; Lending
           </h2>
-          <p className="text-xs sm:text-sm text-[#667085] dark:text-slate-400">
-            Debt principal repayments reduce cash and liability without double-counting expenses
+          <p className="text-xs sm:text-sm text-[#4B5563] dark:text-[#CBD5E1] mt-0.5">
+            Principal repayments reduce cash and liability without double-counting expenses
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => {
-            setLenderName('');
-            setBorrowedAmount('');
-            setInterestRatePercent('0');
-            setBorrowedDate(todayIST);
-            setMonthlyDueDay('5');
-            setRecordCashInflow(true);
-            setDebtNotes('');
-            setIsAddOpen(true);
-          }}
-          className="ft-btn ft-btn-primary h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto"
+          onClick={openAddModal}
+          aria-label="Take a Loan"
+          className="ft-btn ft-btn-primary w-10 h-10 rounded-full flex items-center justify-center shrink-0"
         >
-          <Plus className="w-4 h-4" />
-          <span>Record Borrowing</span>
+          <Plus className="w-5 h-5 stroke-[2.25]" />
         </button>
       </div>
 
-      <SurfaceCard className="p-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">Total Borrowed</div>
-          <div className="text-base sm:text-lg font-semibold font-mono-numbers text-[#172033] dark:text-white mt-0.5">
-            {fmt(summary.totalBorrowed)}
+      {/* Two-Tab Switcher: My Loans | I've Lent */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          className="ft-btn h-11 rounded-2xl bg-[#0B1F3B] dark:bg-[#C9A24E] text-white dark:text-[#0B1F3B] border border-[#0B1F3B] dark:border-[#C9A24E] text-xs sm:text-sm font-bold shadow-[0_3px_10px_rgba(11,31,59,0.24)]"
+        >
+          My Loans
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigateLending?.()}
+          className="ft-btn ft-brutal-press h-11 rounded-2xl bg-[#FFFFFF] dark:bg-[#111B2E] border border-[#0B1F3B]/14 dark:border-white/12 text-xs sm:text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] hover:border-[#0B1F3B]/35"
+        >
+          I&apos;ve Lent
+        </button>
+      </div>
+
+      {/* Dual Summary Cards: Total Borrowed & Total Lent */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="ft-card rounded-2xl p-4 text-left space-y-1.5 ring-1 ring-[#C9A24E]/45">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1]">
+            <div className="w-7 h-7 rounded-lg bg-[#C9A24E]/18 flex items-center justify-center text-[#0B1F3B] dark:text-[#D4AF5A]">
+              <Landmark className="w-3.5 h-3.5" />
+            </div>
+            <span>Total Borrowed</span>
           </div>
-        </div>
-        <div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">Outstanding Liability</div>
-          <div className="text-base sm:text-lg font-bold font-mono-numbers text-[#DC5555] mt-0.5">
+          <div className="text-lg sm:text-xl font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC]">
             {fmt(summary.totalOutstandingLiability)}
           </div>
-        </div>
-        <div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">Principal Repaid</div>
-          <div className="text-base sm:text-lg font-semibold font-mono-numbers text-[#159A72] mt-0.5">
-            {fmt(summary.totalPrincipalRepaid)}
+          <div className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
+            Outstanding
           </div>
         </div>
-        <div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">Interest Paid</div>
-          <div className="text-base sm:text-lg font-semibold font-mono-numbers text-[#172033] dark:text-white mt-0.5">
-            {fmt(summary.totalInterestPaid)}
+
+        <button
+          type="button"
+          onClick={() => onNavigateLending?.()}
+          className="ft-card ft-brutal-press rounded-2xl p-4 text-left space-y-1.5"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1]">
+            <div className="w-7 h-7 rounded-lg ft-well flex items-center justify-center text-[#0B1F3B] dark:text-[#C9A24E]">
+              <Handshake className="w-3.5 h-3.5" />
+            </div>
+            <span>Total Lent</span>
+          </div>
+          <div className="text-lg sm:text-xl font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC]">
+            {fmt(totalLentOutstanding)}
+          </div>
+          <div className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
+            Outstanding
+          </div>
+        </button>
+      </div>
+
+      {/* Payoff Metrics & Collapsible Simulator */}
+      <SurfaceCard className="p-4 sm:p-5 space-y-3.5">
+        <div className="grid grid-cols-3 gap-3 text-xs">
+          <div>
+            <div className="font-semibold text-[#6B7280] dark:text-[#94A3B8]">Total Borrowed</div>
+            <div className="text-sm sm:text-base font-bold font-mono-numbers text-[#111827] dark:text-[#F8FAFC] mt-0.5">
+              {fmt(summary.totalBorrowed)}
+            </div>
+          </div>
+          <div>
+            <div className="font-semibold text-[#6B7280] dark:text-[#94A3B8]">Principal Repaid</div>
+            <div className="text-sm sm:text-base font-bold font-mono-numbers text-[#16A34A] dark:text-[#4ADE80] mt-0.5">
+              {fmt(summary.totalPrincipalRepaid)}
+            </div>
+          </div>
+          <div>
+            <div className="font-semibold text-[#6B7280] dark:text-[#94A3B8]">Interest Paid</div>
+            <div className="text-sm sm:text-base font-bold font-mono-numbers text-[#111827] dark:text-[#F8FAFC] mt-0.5">
+              {fmt(summary.totalInterestPaid)}
+            </div>
           </div>
         </div>
+
+        <div className="flex items-center justify-between pt-2.5 border-t border-[#0B1F3B]/10 dark:border-white/10">
+          <div className="text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1]">
+            Payoff Progress:{' '}
+            <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
+              {payoffPct}% repaid
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSimulator((s) => !s)}
+            className="ft-btn text-xs font-semibold text-[#0B1F3B] dark:text-[#D4AF5A] inline-flex items-center gap-1 hover:underline"
+          >
+            <span>{showSimulator ? 'Hide Simulator' : 'Paydown Simulator'}</span>
+            {showSimulator ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {showSimulator && (
+          <div className="ft-well rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
+            <RadialDial
+              value={simPayoffPct}
+              min={0}
+              max={100}
+              size={112}
+              strokeWidth={10}
+              label="Cleared"
+              displayValue={`${simPayoffPct}%`}
+              sublabel={clampedSim > 0 ? `Rem: ${fmt(simRemaining)}` : fmt(summary.totalPrincipalRepaid)}
+              accentColor="#C9A24E"
+            />
+            <div className="flex-1 w-full">
+              <TactileSlider
+                label="Debt Paydown Simulator"
+                helperText={
+                  summary.totalOutstandingLiability > 0
+                    ? `Remaining after paydown: ${fmt(simRemaining)}`
+                    : 'All liabilities cleared'
+                }
+                value={clampedSim}
+                min={0}
+                max={Math.max(1000, summary.totalOutstandingLiability)}
+                step={simStep}
+                onChange={(v) =>
+                  setSimPayment(summary.totalOutstandingLiability > 0 ? v : 0)
+                }
+                formatValue={(v) => fmt(v)}
+                accentColor="#C9A24E"
+                presets={
+                  summary.totalOutstandingLiability > 0
+                    ? [
+                        { label: 'Reset', value: 0 },
+                        { label: '25%', value: Math.round(summary.totalOutstandingLiability * 0.25) },
+                        { label: '50%', value: Math.round(summary.totalOutstandingLiability * 0.5) },
+                        { label: 'Pay All', value: summary.totalOutstandingLiability },
+                      ]
+                    : undefined
+                }
+              />
+            </div>
+          </div>
+        )}
       </SurfaceCard>
 
-      {debts.length === 0 ? (
+      {/* Section Title + Filter Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h3 className="font-display text-base sm:text-lg font-bold text-[#111827] dark:text-[#F8FAFC]">
+          Active Loans ({filteredDebts.length})
+        </h3>
+        {debts.length > 0 && (
+          <div className="overflow-x-auto no-scrollbar">
+            <SegmentedTabs
+              size="sm"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'all', label: 'All', badge: debts.length },
+                {
+                  value: 'active',
+                  label: 'Active',
+                  badge: debts.filter((d) => d.status !== 'cleared' && d.remainingPrincipal > 0).length,
+                },
+                {
+                  value: 'cleared',
+                  label: 'Cleared',
+                  badge: debts.filter((d) => d.status === 'cleared' || d.remainingPrincipal === 0).length,
+                },
+              ]}
+            />
+          </div>
+        )}
+      </div>
+
+      {filteredDebts.length === 0 ? (
         <EmptyState
           icon={<Landmark className="w-6 h-6" />}
-          title="No borrowed liabilities"
-          description="Keep track of money you borrowed, principal repayments, and interest separate from lending."
-          actionLabel="Record Borrowed Money"
-          onAction={() => setIsAddOpen(true)}
+          title={debts.length === 0 ? 'No borrowed liabilities' : 'No matching liabilities'}
+          description="Track money borrowed, principal repayments, and interest separate from lending."
+          actionLabel={debts.length === 0 ? 'Record Borrowed Money' : undefined}
+          onAction={debts.length === 0 ? openAddModal : undefined}
         />
       ) : (
-        <div className="space-y-3">
-          {debts.map((debt) => (
-            <SurfaceCard key={debt.id} className="p-4 sm:p-5 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-[#172033] dark:text-white">
-                    {debt.lenderName}
-                  </h3>
-                  <div className="text-xs text-[#667085] dark:text-slate-400 mt-0.5">
-                    Borrowed {formatFriendlyDate(debt.borrowedDate, todayIST)}
-                    {debt.interestRatePercent > 0 && ` · ${debt.interestRatePercent}% / mo`}
-                    {debt.status === 'cleared' ? ' · Cleared' : ' · Active'}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          {filteredDebts.map((debt) => {
+            const repaidForDebt = Math.max(0, debt.borrowedAmount - debt.remainingPrincipal);
+            const debtPct =
+              debt.borrowedAmount > 0 ? Math.round((repaidForDebt / debt.borrowedAmount) * 100) : 0;
+
+            return (
+              <SurfaceCard key={debt.id} className="p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl ft-well flex items-center justify-center text-[#0B1F3B] dark:text-[#D4AF5A] shrink-0">
+                        {getLoanIcon(debt.lenderName)}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-base font-display font-bold text-[#111827] dark:text-[#F8FAFC] truncate">
+                          {debt.lenderName}
+                        </h3>
+                        <div className="text-xs text-[#4B5563] dark:text-[#CBD5E1] flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span>Outstanding: {fmt(debt.remainingPrincipal)}</span>
+                          {debt.interestRatePercent > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-numbers font-semibold">{debt.interestRatePercent}% / mo</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="text-base sm:text-lg font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC]">
+                        {fmt(debt.borrowedAmount)}
+                      </div>
+                      <div className="text-xs font-mono-numbers font-bold text-[#C9A24E] dark:text-[#D4AF5A]">
+                        {debtPct}%
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Champagne Gold Progress Track matching Screen 4 */}
+                  <div className="w-full h-2.5 rounded-full ft-well overflow-hidden p-0.5">
+                    <div
+                      className="h-full rounded-full bg-[#C9A24E] transition-all duration-300"
+                      style={{ width: `${Math.max(debtPct > 0 ? 4 : 0, debtPct)}%` }}
+                    />
+                  </div>
+
+                  <div className="text-xs text-[#4B5563] dark:text-[#CBD5E1] flex flex-wrap items-center gap-1.5">
+                    <span>Borrowed {formatFriendlyDate(debt.borrowedDate, todayIST)}</span>
+                    {debt.dueDate && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>Next: {formatFriendlyDate(debt.dueDate, todayIST)}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={
+                        debt.status === 'cleared'
+                          ? 'text-[#16A34A] dark:text-[#4ADE80] font-bold'
+                          : 'text-[#111827] dark:text-[#F8FAFC] font-semibold'
+                      }
+                    >
+                      {debt.status === 'cleared' ? 'Cleared' : 'Active'}
+                    </span>
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-base font-bold font-mono-numbers text-[#DC5555]">
-                    {fmt(debt.remainingPrincipal)}
-                  </div>
-                  <div className="text-[11px] text-[#667085] dark:text-slate-400">
-                    of {fmt(debt.borrowedAmount)}
-                  </div>
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-[#E7EBF0] dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setHistoryDebt(debt)}
-                  className="text-xs font-medium text-[#667085] dark:text-slate-400 hover:text-[#172033] dark:hover:text-white inline-flex items-center gap-1.5"
-                >
-                  <History className="w-3.5 h-3.5" />
-                  <span>{debt.repaymentHistory.length} Repayment(s)</span>
-                </button>
+                <div className="flex items-center justify-between pt-3 border-t border-[#0B1F3B]/10 dark:border-white/10">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setHistoryDebt(debt)}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>{debt.repaymentHistory.length} Repayment(s)</span>
+                  </Button>
 
-                <div className="flex items-center gap-1.5">
-                  {debt.status !== 'cleared' && debt.remainingPrincipal > 0 && (
+                  <div className="flex items-center gap-2">
+                    {debt.status !== 'cleared' && debt.remainingPrincipal > 0 && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setRepayDebt(debt);
+                          setRepayType('principal');
+                          setPrinAmt('');
+                          setIntAmt('');
+                          setRepayDate(todayIST);
+                          setRepayNotes('');
+                          setRepayError('');
+                        }}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Repay</span>
+                      </Button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setRepayDebt(debt);
-                        setRepayType('principal');
-                        setPrinAmt('');
-                        setIntAmt('');
-                        setRepayDate(todayIST);
-                        setRepayNotes('');
-                        setRepayError('');
-                      }}
-                      className="ft-btn ft-btn-primary h-9 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                      onClick={() => setConfirmDelete(debt)}
+                      className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#FEE2E2] dark:hover:bg-[#DC2626]/20 flex items-center justify-center"
+                      aria-label={`Delete ${debt.lenderName}`}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Repay</span>
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(debt)}
-                    className="w-9 h-9 rounded-lg text-[#667085] hover:text-[#DC5555] hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
-                    aria-label={`Delete ${debt.lenderName}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  </div>
                 </div>
-              </div>
-            </SurfaceCard>
-          ))}
+              </SurfaceCard>
+            );
+          })}
         </div>
       )}
+
+      {/* Prominent Champagne Gold CTA matching Screen 4 */}
+      <Button
+        variant="gold"
+        size="lg"
+        onClick={openAddModal}
+        className="w-full font-bold"
+      >
+        <Plus className="w-4 h-4 stroke-[2.5]" />
+        <span>Add Loan or Lending</span>
+      </Button>
 
       {/* Add Borrowed Money Modal */}
       <ModalSheet
         isOpen={isAddOpen}
         onClose={() => setIsAddOpen(false)}
-        title="Record Borrowed Money"
+        title="Loan — Take a Loan"
         subtitle="Increases liability without inflating earned income"
       >
         <form onSubmit={handleAddSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Lender / Bank / Person
             </label>
             <input
@@ -253,15 +512,15 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
               value={lenderName}
               onChange={(e) => setLenderName(e.target.value)}
               placeholder="e.g. HDFC Personal Loan, Friend"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white"
+              className="ft-input w-full h-10 px-3 rounded-xl text-sm"
               required
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                Borrowed Amount ({currency})
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
+                Loan Amount ({currency})
               </label>
               <input
                 type="number"
@@ -269,12 +528,12 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
                 value={borrowedAmount}
                 onChange={(e) => setBorrowedAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
                 required
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Monthly Interest %
               </label>
               <input
@@ -282,50 +541,66 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
                 step="any"
                 value={interestRatePercent}
                 onChange={(e) => setInterestRatePercent(e.target.value)}
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
           </div>
 
+          <TactileSlider
+            label="Interest Rate Slider"
+            value={Math.min(5, Math.max(0, parseFloat(interestRatePercent || '0') || 0))}
+            min={0}
+            max={5}
+            step={0.25}
+            onChange={(v) => setInterestRatePercent(String(v))}
+            formatValue={(v) => `${v}% / mo`}
+            accentColor="#C9A24E"
+            presets={[
+              { label: '0% (Interest-free)', value: 0 },
+              { label: '1%', value: 1 },
+              { label: '2%', value: 2 },
+            ]}
+          />
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                Borrowing Date
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
+                Disbursement Date
               </label>
               <input
                 type="date"
                 value={borrowedDate}
                 onChange={(e) => setBorrowedDate(e.target.value)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                Monthly Due Day
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="31"
-                value={monthlyDueDay}
-                onChange={(e) => setMonthlyDueDay(e.target.value)}
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
-              />
-            </div>
+            <NumericStepper
+              label="Monthly Due Day"
+              value={Math.min(31, Math.max(1, parseInt(monthlyDueDay, 10) || 1))}
+              min={1}
+              max={31}
+              suffix="th"
+              onChange={(v) => setMonthlyDueDay(String(v))}
+            />
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs sm:text-sm text-[#172033] dark:text-slate-200 cursor-pointer">
-            <input
-              type="checkbox"
+          <div className="ft-well rounded-xl p-3.5">
+            <TactileSwitch
               checked={recordCashInflow}
-              onChange={(e) => setRecordCashInflow(e.target.checked)}
-              className="w-4 h-4 rounded"
+              onChange={setRecordCashInflow}
+              label="Add borrowed amount to Available Cash now"
             />
-            <span>Add borrowed amount to Available Cash now</span>
-          </label>
+          </div>
+
+          <div className="rounded-xl p-3 bg-[#DCFCE7] dark:bg-[#16A34A]/20 border border-[#16A34A]/35 flex items-start gap-2.5 text-xs font-medium text-[#15803D] dark:text-[#4ADE80]">
+            <Info className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>
+              Interest starts from {formatFriendlyDate(borrowedDate || todayIST)} and repayments track monthly.
+            </span>
+          </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Notes (Optional)
             </label>
             <input
@@ -333,16 +608,13 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
               value={debtNotes}
               onChange={(e) => setDebtNotes(e.target.value)}
               placeholder="Repayment schedule or notes"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white"
+              className="ft-input w-full h-10 px-3 rounded-xl text-sm"
             />
           </div>
 
-          <button
-            type="submit"
-            className="ft-btn ft-btn-primary w-full h-11 rounded-xl text-sm font-semibold"
-          >
-            Save Liability
-          </button>
+          <Button type="submit" variant="gold" size="lg" className="w-full font-bold">
+            Save Loan
+          </Button>
         </form>
       </ModalSheet>
 
@@ -357,36 +629,26 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
         {repayDebt && (
           <form onSubmit={handleRepaySubmit} className="space-y-4">
             {repayError && (
-              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 text-[#DC5555] border border-red-200 dark:border-red-500/30 text-xs">
+              <div className="p-3 rounded-xl bg-[#FEE2E2] dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] border border-[#DC2626] text-xs font-semibold">
                 {repayError}
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-1 p-1 bg-[#F1F5F9] dark:bg-slate-800 rounded-xl">
-              {[
-                { key: 'principal', label: 'Principal' },
-                { key: 'interest', label: 'Interest' },
-                { key: 'combined', label: 'Combined' },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setRepayType(t.key as typeof repayType)}
-                  className={`py-2 rounded-lg text-xs font-semibold ${
-                    repayType === t.key
-                      ? 'bg-white dark:bg-[#111827] text-[#172033] dark:text-white shadow-xs'
-                      : 'text-[#667085] dark:text-slate-400'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              fullWidth
+              value={repayType}
+              onChange={setRepayType}
+              options={[
+                { value: 'principal', label: 'Principal' },
+                { value: 'interest', label: 'Interest' },
+                { value: 'combined', label: 'Combined' },
+              ]}
+            />
 
             {(repayType === 'principal' || repayType === 'combined') && (
-              <div>
-                <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                  Principal Repaid (Reduces cash & liability)
+              <div className="space-y-2.5">
+                <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
+                  Principal Repaid (Reduces cash &amp; liability)
                 </label>
                 <input
                   type="number"
@@ -394,15 +656,32 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
                   max={repayDebt.remainingPrincipal}
                   value={prinAmt}
                   onChange={(e) => setPrinAmt(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                  className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
                   required={repayType === 'principal'}
                 />
+                {repayDebt.remainingPrincipal > 0 && (
+                  <TactileSlider
+                    label="Repayment Slider"
+                    value={Math.min(repayDebt.remainingPrincipal, parseFloat(prinAmt || '0') || 0)}
+                    min={0}
+                    max={repayDebt.remainingPrincipal}
+                    step={Math.max(500, Math.round(repayDebt.remainingPrincipal / 20))}
+                    onChange={(v) => setPrinAmt(v > 0 ? String(v) : '')}
+                    formatValue={(v) => fmt(v)}
+                    accentColor="#C9A24E"
+                    presets={[
+                      { label: '25%', value: Math.round(repayDebt.remainingPrincipal * 0.25) },
+                      { label: '50%', value: Math.round(repayDebt.remainingPrincipal * 0.5) },
+                      { label: 'Full Payoff', value: repayDebt.remainingPrincipal },
+                    ]}
+                  />
+                )}
               </div>
             )}
 
             {(repayType === 'interest' || repayType === 'combined') && (
               <div>
-                <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+                <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                   Interest Expense (Reduces cash, counted as expense)
                 </label>
                 <input
@@ -410,42 +689,39 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
                   step="any"
                   value={intAmt}
                   onChange={(e) => setIntAmt(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                  className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
                   required={repayType === 'interest'}
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Payment Date
               </label>
               <input
                 type="date"
                 value={repayDate}
                 onChange={(e) => setRepayDate(e.target.value)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Notes (Optional)
               </label>
               <input
                 type="text"
                 value={repayNotes}
                 onChange={(e) => setRepayNotes(e.target.value)}
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm"
               />
             </div>
 
-            <button
-              type="submit"
-              className="ft-btn ft-btn-primary w-full h-11 rounded-xl text-sm font-semibold"
-            >
+            <Button type="submit" variant="gold" size="lg" className="w-full font-bold">
               Confirm Debt Repayment
-            </button>
+            </Button>
           </form>
         )}
       </ModalSheet>
@@ -457,22 +733,28 @@ export const BorrowedMoneyView: React.FC<BorrowedMoneyViewProps> = ({
         title={`Debt History · ${historyDebt?.lenderName || ''}`}
       >
         {historyDebt && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {historyDebt.repaymentHistory.length === 0 ? (
-              <p className="text-xs text-[#667085] text-center py-6">No repayments recorded yet.</p>
+              <p className="text-xs text-[#6B7280] dark:text-[#94A3B8] text-center py-6">
+                No repayments recorded yet.
+              </p>
             ) : (
               historyDebt.repaymentHistory.map((r) => (
                 <div
                   key={r.id}
-                  className="p-3 rounded-xl border border-[#E7EBF0] dark:border-slate-800 flex items-center justify-between text-xs"
+                  className="p-3 rounded-xl border border-[#0B1F3B]/12 dark:border-white/12 bg-[#F4F6F9] dark:bg-[#0D1626] flex items-center justify-between gap-2 text-xs"
                 >
-                  <div>
-                    <div className="font-semibold text-[#172033] dark:text-white capitalize">
-                      {r.type} Repayment
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#111827] dark:text-[#F8FAFC] capitalize">
+                      {r.type || 'principal'} Repayment
                     </div>
-                    <div className="text-[#667085] dark:text-slate-400">{r.date}</div>
+                    <div className="text-[#4B5563] dark:text-[#CBD5E1] truncate">
+                      {r.date}
+                      {r.paymentMode ? ` · ${r.paymentMode}` : ''}
+                      {r.notes ? ` · ${r.notes}` : ''}
+                    </div>
                   </div>
-                  <span className="font-mono-numbers font-semibold text-[#DC5555]">
+                  <span className="font-mono-numbers font-bold text-[#DC2626] dark:text-[#FB7185] shrink-0">
                     -{fmt(r.amount)}
                   </span>
                 </div>

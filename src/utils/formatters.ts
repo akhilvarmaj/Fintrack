@@ -153,6 +153,8 @@ export const CATEGORY_LABELS: Record<TransactionCategory, string> = {
   health: 'Medical & Healthcare',
   travel: 'Commute & Travel',
   investment: 'Business / Capital Invested',
+  loan_emi: 'Loan / EMI Payment',
+  insurance: 'Insurance Premium',
   other: 'Other',
 };
 

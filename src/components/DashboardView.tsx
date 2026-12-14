@@ -1,22 +1,35 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
   CheckCircle2,
+  ArrowUp,
+  ArrowDown,
   ArrowUpRight,
   ArrowDownRight,
-  HandCoins,
-  Plus,
-  Briefcase,
-  Landmark,
-  Wallet,
+  ArrowLeftRight,
   CalendarClock,
   Pencil,
   Trash2,
+  SlidersHorizontal,
+  Calendar,
+  Landmark,
+  ShoppingBag,
+  Users,
+  Wallet,
+  BarChart3,
+  TrendingUp,
+  Home,
+  Utensils,
+  Zap,
+  Car,
+  HandCoins,
 } from 'lucide-react';
 import {
   Transaction,
+  TransactionType,
   RecurringItem,
   LoanRecord,
   DebtRecord,
@@ -46,7 +59,8 @@ import {
   classifyTransaction,
 } from '../utils/financeEngine';
 import { AppTab } from './BottomNavBar';
-import { ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { Button, ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { SegmentedTabs, TactileSlider } from './ui/InteractiveControls';
 
 interface DashboardViewProps {
   transactions: Transaction[];
@@ -57,17 +71,47 @@ interface DashboardViewProps {
   dividends: DividendRecord[];
   deficits: DeficitAuditEntry[];
   openingBalance?: number;
+  openingBalances?: Record<string, number>;
   workingDaysRule: WorkingDaysRule;
   currency: CurrencyCode;
   notation: 'indian' | 'standard';
   isPrivacyMode: boolean;
-  onMarkRecurringPaid: (item: RecurringItem, actualAmount?: number, paidDate?: string, salaryPeriod?: string) => void;
+  onMarkRecurringPaid: (
+    item: RecurringItem,
+    actualAmount?: number,
+    paidDate?: string,
+    salaryPeriod?: string
+  ) => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (id: string) => void;
   onNavigateToTab: (tab: AppTab) => void;
-  onOpenQuickAdd: () => void;
+  onOpenQuickAdd: (defaultType?: TransactionType) => void;
   onOpenOpeningBalanceSetup: () => void;
   onSaveDeficitAudit: (entry: Omit<DeficitAuditEntry, 'id' | 'createdAt'>) => void;
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function renderCategoryIcon(category: string) {
+  switch (category) {
+    case 'rent':
+      return <Home className="w-4 h-4" />;
+    case 'groceries':
+    case 'dining':
+      return <Utensils className="w-4 h-4" />;
+    case 'utility':
+    case 'subscription':
+      return <Zap className="w-4 h-4" />;
+    case 'travel':
+      return <Car className="w-4 h-4" />;
+    default:
+      return <ShoppingBag className="w-4 h-4" />;
+  }
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -79,6 +123,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   dividends,
   deficits,
   openingBalance,
+  openingBalances,
   workingDaysRule,
   currency,
   notation,
@@ -95,31 +140,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const todayIST = getTodayIST();
 
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(currentMonthKey);
+  const [activityTab, setActivityTab] = useState<'recent' | 'due'>('recent');
   const [isDeficitModalOpen, setIsDeficitModalOpen] = useState(false);
   const [fundingSource, setFundingSource] = useState<DeficitAuditEntry['fundingSource']>('savings');
   const [deficitExplanation, setDeficitExplanation] = useState('');
   const [dismissedDeficitMonth, setDismissedDeficitMonth] = useState<string | null>(null);
   const [confirmDeleteTx, setConfirmDeleteTx] = useState<Transaction | null>(null);
 
-  // Quick bill pay modal for entering actual amount
   const [payingBill, setPayingBill] = useState<RecurringItem | null>(null);
   const [billActualAmount, setBillActualAmount] = useState('');
   const [billPayDate, setBillPayDate] = useState(todayIST);
 
-  const [selectedYear, selectedMonth] = selectedMonthKey.split('-').map(Number);
-  const isCurrentMonth = selectedMonthKey === currentMonthKey;
+  const [customBudgetCap, setCustomBudgetCap] = useState<number | null>(null);
+  const [showBudgetTuner, setShowBudgetTuner] = useState(false);
+  const [hoveredChartIdx, setHoveredChartIdx] = useState<number | null>(null);
+  const chartSvgRef = useRef<SVGSVGElement | null>(null);
 
+  const [selectedYear, selectedMonth] = selectedMonthKey.split('-').map(Number);
+  const prevMonthKey = addMonthsToMonthKey(selectedMonthKey, -1);
+  const [prevYear, prevMonth] = prevMonthKey.split('-').map(Number);
+  const nextMonthKey = addMonthsToMonthKey(selectedMonthKey, 1);
+  const isCurrentMonth = selectedMonthKey === currentMonthKey;
   const safeOpening = openingBalance ?? 0;
 
-  // All calculations come strictly from the centralized financeEngine
   const liveCashSummary = useMemo(
-    () => calculateCashBalances(transactions, safeOpening),
-    [transactions, safeOpening]
+    () => calculateCashBalances(transactions, safeOpening, undefined, openingBalances),
+    [transactions, safeOpening, openingBalances]
   );
 
   const monthReport = useMemo(
-    () => calculateHistoricalBalances(transactions, safeOpening, selectedYear, selectedMonth),
-    [transactions, safeOpening, selectedYear, selectedMonth]
+    () =>
+      calculateHistoricalBalances(
+        transactions,
+        safeOpening,
+        selectedYear,
+        selectedMonth,
+        openingBalances
+      ),
+    [transactions, safeOpening, selectedYear, selectedMonth, openingBalances]
+  );
+
+  const prevMonthReport = useMemo(
+    () =>
+      calculateHistoricalBalances(
+        transactions,
+        safeOpening,
+        prevYear,
+        prevMonth,
+        openingBalances
+      ),
+    [transactions, safeOpening, prevYear, prevMonth, openingBalances]
   );
 
   const salaryReport = useMemo(
@@ -147,7 +217,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [businesses, dividends]
   );
 
-  // Upcoming / overdue recurring items & loan collections
+  const topExpenseCategories = useMemo(() => {
+    const map = new Map<string, number>();
+    let total = 0;
+    for (const tx of transactions) {
+      if (!tx.date.startsWith(selectedMonthKey)) continue;
+      const cls = classifyTransaction(tx);
+      if (cls.isValid && cls.isExpenseReportable && tx.amount > 0) {
+        map.set(tx.category, (map.get(tx.category) || 0) + tx.amount);
+        total += tx.amount;
+      }
+    }
+    return Array.from(map.entries())
+      .map(([category, amount]) => ({
+        category,
+        label: CATEGORY_LABELS[category as keyof typeof CATEGORY_LABELS] || category,
+        amount,
+        pct: total > 0 ? Math.round((amount / total) * 100) : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 3);
+  }, [transactions, selectedMonthKey]);
+
   const obligations = useMemo(() => {
     const list: Array<{
       id: string;
@@ -222,14 +313,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const recentTransactions = useMemo(() => {
     return [...transactions]
       .sort((a, b) => compareDatesDesc(a.date, b.date, a.createdAt, b.createdAt))
-      .slice(0, 8);
+      .slice(0, 5);
   }, [transactions]);
 
   const isDeficit = monthReport.monthExpenses > monthReport.monthIncome;
   const deficitAmount = Math.max(0, monthReport.monthExpenses - monthReport.monthIncome);
   const currentMonthAudit = deficits.find((d) => d.month === selectedMonthKey);
 
-  // End-of-month reflection prompt only for current month on or after 25th
   useEffect(() => {
     const todayDay = Number(todayIST.split('-')[2]);
     if (
@@ -243,390 +333,630 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   }, [isCurrentMonth, todayIST, isDeficit, currentMonthAudit, dismissedDeficitMonth, selectedMonthKey]);
 
+  useEffect(() => {
+    setHoveredChartIdx(null);
+  }, [selectedMonthKey]);
+
   const fmt = (val: number, compact = false) =>
     isPrivacyMode ? '••••••' : formatCurrency(val, currency, { notation, compact });
 
   const displayCash = isCurrentMonth ? liveCashSummary.availableCash : monthReport.closingBalance;
   const isCashNegative = displayCash < 0;
 
+  const momDeltaPct = useMemo(() => {
+    const prevBase = Math.abs(prevMonthReport.closingBalance);
+    if (prevBase < 1) return null;
+    const diff = displayCash - prevMonthReport.closingBalance;
+    return Math.round((diff / prevBase) * 1000) / 10;
+  }, [displayCash, prevMonthReport.closingBalance]);
+
+  const defaultBudgetCap = useMemo(() => {
+    const base = Math.max(
+      monthReport.monthIncome || 0,
+      monthReport.monthExpenses * 1.15,
+      50000
+    );
+    return Math.ceil(base / 10000) * 10000;
+  }, [monthReport.monthIncome, monthReport.monthExpenses]);
+
+  const effectiveBudgetCap = customBudgetCap ?? defaultBudgetCap;
+  const maxSliderCap = Math.max(defaultBudgetCap * 2, 500000);
+  const spendRatioPct =
+    effectiveBudgetCap > 0
+      ? Math.min(100, Math.round((monthReport.monthExpenses / effectiveBudgetCap) * 100))
+      : 0;
+  const budgetHeadroom = effectiveBudgetCap - monthReport.monthExpenses;
+
+  const shownOpening = isCurrentMonth
+    ? liveCashSummary.openingBalance
+    : monthReport.openingBalance;
+
+  const netDeployedCapital =
+    loanSummary.totalOutstandingPrincipal +
+    businessSummary.netCapitalInvested -
+    debtSummary.totalOutstandingLiability;
+
+  const chartData = useMemo(() => {
+    const pts = monthReport.dailyBalances;
+    if (!pts || pts.length === 0) {
+      return {
+        line: 'M 0 64 Q 140 58 280 40',
+        area: 'M 0 64 Q 140 58 280 40 L 280 100 L 0 100 Z',
+        points: [] as Array<{ x: number; y: number; date: string; value: number }>,
+      };
+    }
+    const vals = pts.map((p) => p.closingBalance);
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = Math.max(1, max - min);
+    const coords = pts.map((p, idx) => {
+      const x = pts.length === 1 ? 140 : 6 + (idx / (pts.length - 1)) * 268;
+      const y = 84 - ((p.closingBalance - min) / span) * 66;
+      return {
+        x: Number(x.toFixed(1)),
+        y: Number(y.toFixed(1)),
+        date: p.date,
+        value: p.closingBalance,
+      };
+    });
+    const line = coords.reduce((acc, c, idx, arr) => {
+      if (idx === 0) return `M ${c.x} ${c.y}`;
+      const prev = arr[idx - 1];
+      const cx = ((prev.x + c.x) / 2).toFixed(1);
+      return `${acc} C ${cx} ${prev.y}, ${cx} ${c.y}, ${c.x} ${c.y}`;
+    }, '');
+    const area = `${line} L ${coords[coords.length - 1].x} 96 L ${coords[0].x} 96 Z`;
+    return { line, area, points: coords };
+  }, [monthReport.dailyBalances]);
+
+  const activePoint =
+    hoveredChartIdx !== null && chartData.points[hoveredChartIdx]
+      ? chartData.points[hoveredChartIdx]
+      : null;
+
+  const handleChartPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!chartSvgRef.current || chartData.points.length === 0) return;
+    const rect = chartSvgRef.current.getBoundingClientRect();
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const idx = Math.round(relX * (chartData.points.length - 1));
+    setHoveredChartIdx(idx);
+  };
+
+  const primarySalarySchedule = salaryReport.schedules[0];
+  const activeLoansCount = loanSummary.loanDetails.filter((d) => d.loan.status === 'active').length;
+  const activeDebtsCount = debts.filter((d) => d.status !== 'cleared' && d.remainingPrincipal > 0).length;
+
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
-      {/* Month & Year Selector Row */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* 1. Clean Greeting & Month Selector */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl sm:text-2xl font-semibold text-[#172033] dark:text-white tracking-tight">
-            Financial Overview
+          <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#111827] dark:text-[#F8FAFC] leading-tight">
+            {getTimeGreeting()} 👋
           </h2>
-          <p className="text-xs sm:text-sm text-[#667085] dark:text-slate-400">
-            {isCurrentMonth
-              ? 'Live available cash and monthly activity'
-              : `Historical snapshot for ${getMonthLabel(selectedMonthKey)}`}
+          <p className="text-xs text-[#6B7280] dark:text-[#94A3B8] font-medium mt-0.5">
+            Your financial snapshot · {formatFriendlyDate(todayIST, todayIST)}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-800 rounded-xl p-1">
+        {/* Sculpted Month Switcher Pill */}
+        <div className="inline-flex items-center gap-1 ft-well rounded-2xl p-1">
           <button
             type="button"
-            onClick={() => setSelectedMonthKey(addMonthsToMonthKey(selectedMonthKey, -1))}
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#667085] hover:text-[#172033] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors"
+            onClick={() => setSelectedMonthKey(prevMonthKey)}
+            className="ft-btn w-8 h-8 rounded-xl text-[#4B5563] dark:text-[#CBD5E1] hover:text-[#0B1F3B] dark:hover:text-[#F8FAFC] hover:bg-[#FFFFFF] dark:hover:bg-[#111B2E] flex items-center justify-center"
             aria-label="Previous month"
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
           </button>
           <button
             type="button"
             onClick={() => setSelectedMonthKey(currentMonthKey)}
-            className="px-3 h-9 rounded-lg text-xs sm:text-sm font-semibold text-[#172033] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="ft-btn px-3 h-8 rounded-xl bg-[#FFFFFF] dark:bg-[#111B2E] border border-[#0B1F3B]/12 dark:border-white/12 text-[#0B1F3B] dark:text-[#F8FAFC] text-xs font-bold whitespace-nowrap shadow-xs"
           >
             {getMonthLabel(selectedMonthKey, true)}
           </button>
           <button
             type="button"
-            onClick={() => setSelectedMonthKey(addMonthsToMonthKey(selectedMonthKey, 1))}
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#667085] hover:text-[#172033] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors"
+            onClick={() => setSelectedMonthKey(nextMonthKey)}
+            className="ft-btn w-8 h-8 rounded-xl text-[#4B5563] dark:text-[#CBD5E1] hover:text-[#0B1F3B] dark:hover:text-[#F8FAFC] hover:bg-[#FFFFFF] dark:hover:bg-[#111B2E] flex items-center justify-center"
             aria-label="Next month"
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4 stroke-[2.2]" />
           </button>
         </div>
       </div>
 
-      {/* Primary Hero Anchor: Available Cash Balance */}
-      <SurfaceCard className="p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs sm:text-sm text-[#667085] dark:text-slate-400">
-              <span>{isCurrentMonth ? 'Available Cash Balance' : 'Month Closing Balance'}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Opening {fmt(isCurrentMonth ? safeOpening : monthReport.openingBalance)}
-              </span>
+      {/* 2. Midnight Navy Net Worth / Available Cash Balance Hero Card */}
+      <motion.div
+        initial={{ opacity: 0.94, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="ft-cashflow-hero rounded-[22px] p-5 sm:p-6 text-white relative overflow-hidden"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-7 space-y-2 min-w-0">
+            <div className="text-xs font-semibold text-[#CBD5E1]">
+              {isCurrentMonth ? 'Available Cash Balance' : 'Month Closing Balance'}
             </div>
-
             <div
-              className={`text-3xl sm:text-4xl font-bold font-mono-numbers tracking-tight ${
-                isCashNegative
-                  ? 'text-[#DC5555]'
-                  : 'text-[#172033] dark:text-white'
+              className={`text-3xl sm:text-4xl font-extrabold font-mono-numbers tracking-tight leading-tight ${
+                isCashNegative ? 'text-[#FCA5A5]' : 'text-white'
               }`}
             >
               {fmt(displayCash)}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#667085] dark:text-slate-400 pt-0.5">
-              {isCashNegative && (
-                <span className="inline-flex items-center gap-1 font-semibold text-[#DC5555]">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Negative cash balance</span>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono-numbers font-semibold ${
+                  monthReport.monthNetOperatingFlow >= 0
+                    ? 'bg-white/12 text-[#4ADE80] border border-white/15'
+                    : 'bg-[#FB7185]/20 text-[#FCA5A5] border border-[#FB7185]/35'
+                }`}
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>
+                  {momDeltaPct !== null
+                    ? `${momDeltaPct >= 0 ? '+' : ''}${momDeltaPct}% vs last month`
+                    : `Net ${fmt(monthReport.monthNetOperatingFlow)}`}
                 </span>
-              )}
-              {openingBalance === undefined && (
+              </span>
+              <span className="text-xs text-[#94A3B8] font-mono-numbers">
+                Opening {fmt(shownOpening)}
+              </span>
+              {openingBalance === undefined && !liveCashSummary.anchoredMonthKey && (
                 <button
                   type="button"
                   onClick={onOpenOpeningBalanceSetup}
-                  className="text-[#3B82F6] hover:underline font-medium"
+                  className="text-xs text-[#C9A24E] underline underline-offset-2 font-semibold"
                 >
-                  Set initial opening balance
+                  Set opening balance
                 </button>
-              )}
-              {liveCashSummary.invalidTransactions.length > 0 && (
-                <span className="text-[#D99A32] font-medium">
-                  {liveCashSummary.invalidTransactions.length} record(s) need amount/date review
-                </span>
               )}
             </div>
           </div>
 
+          {/* Scrubbable Champagne Gold Trend Sparkline */}
+          <div className="md:col-span-5 flex flex-col items-end">
+            <div className="text-[11px] font-mono-numbers font-semibold text-[#C9A24E] mb-1 h-4">
+              {activePoint
+                ? `${formatFriendlyDate(activePoint.date, todayIST)} · ${fmt(activePoint.value)}`
+                : 'Daily trajectory'}
+            </div>
+            <div className="w-full h-20 sm:h-24 relative">
+              <svg
+                ref={chartSvgRef}
+                viewBox="0 0 280 96"
+                preserveAspectRatio="none"
+                onPointerMove={handleChartPointerMove}
+                onPointerLeave={() => setHoveredChartIdx(null)}
+                className="w-full h-full cursor-crosshair touch-none overflow-visible"
+                role="img"
+                aria-label={`Daily cash balance curve for ${getMonthLabel(selectedMonthKey)}`}
+              >
+                <defs>
+                  <linearGradient id="ft-hero-gold-fill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#C9A24E" stopOpacity="0.32" />
+                    <stop offset="100%" stopColor="#C9A24E" stopOpacity="0" />
+                  </linearGradient>
+                  <linearGradient id="ft-hero-gold-stroke" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#94A3B8" />
+                    <stop offset="50%" stopColor="#C9A24E" />
+                    <stop offset="100%" stopColor="#F5DDA4" />
+                  </linearGradient>
+                </defs>
+                <path d={chartData.area} fill="url(#ft-hero-gold-fill)" />
+                <motion.path
+                  d={chartData.line}
+                  fill="none"
+                  stroke="url(#ft-hero-gold-stroke)"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  initial={{ pathLength: 0.2 }}
+                  animate={{ pathLength: 1 }}
+                  transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+                />
+                {activePoint && (
+                  <>
+                    <line
+                      x1={activePoint.x}
+                      y1="4"
+                      x2={activePoint.x}
+                      y2="92"
+                      stroke="#C9A24E"
+                      strokeOpacity="0.45"
+                      strokeDasharray="3 3"
+                    />
+                    <circle
+                      cx={activePoint.x}
+                      cy={activePoint.y}
+                      r="5.5"
+                      fill="#C9A24E"
+                      stroke="#0B1F3B"
+                      strokeWidth="2.2"
+                    />
+                  </>
+                )}
+              </svg>
+            </div>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* 3. 4 Quick Action Keys (Income, Expense Gold Highlight, Loans, Reports) */}
+      <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5">
+        {[
+          {
+            label: 'Income',
+            icon: <ArrowDownRight className="w-4.5 h-4.5 text-[#0B1F3B] dark:text-[#F8FAFC]" />,
+            cardClass: 'ft-card',
+            iconClass: 'ft-well',
+            onClick: () => onOpenQuickAdd('income'),
+          },
+          {
+            label: 'Expense',
+            icon: <ArrowUpRight className="w-4.5 h-4.5 text-[#0B1F3B]" />,
+            cardClass:
+              'bg-gradient-to-b from-[#FAF3E2] to-[#F3E6C4] dark:from-[#2C2414] dark:to-[#1F1A0F] border border-[#C9A24E]/60 shadow-[0_4px_14px_rgba(201,162,78,0.18)]',
+            iconClass: 'bg-[#C9A24E]/25 border border-[#C9A24E]/45',
+            onClick: () => onOpenQuickAdd('expense'),
+          },
+          {
+            label: 'Loans',
+            icon: <HandCoins className="w-4.5 h-4.5 text-[#0B1F3B] dark:text-[#F8FAFC]" />,
+            cardClass: 'ft-card',
+            iconClass: 'ft-well',
+            onClick: () => onNavigateToTab('lending'),
+          },
+          {
+            label: 'Reports',
+            icon: <BarChart3 className="w-4.5 h-4.5 text-[#0B1F3B] dark:text-[#F8FAFC]" />,
+            cardClass: 'ft-card',
+            iconClass: 'ft-well',
+            onClick: () => onNavigateToTab('reports'),
+          },
+        ].map((qa) => (
+          <motion.button
+            key={qa.label}
+            type="button"
+            onClick={qa.onClick}
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+            className={`ft-btn ft-brutal-press ${qa.cardClass} rounded-2xl py-3 px-2 flex flex-col items-center justify-center gap-2`}
+          >
+            <span className={`w-9 h-9 rounded-xl ${qa.iconClass} flex items-center justify-center`}>
+              {qa.icon}
+            </span>
+            <span className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC] whitespace-nowrap">
+              {qa.label}
+            </span>
+          </motion.button>
+        ))}
+      </div>
+
+      {/* 4. "This Month" & "Top Expenses" Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <SurfaceCard className="p-4 sm:p-5 space-y-2.5">
           <button
             type="button"
-            onClick={onOpenQuickAdd}
-            className="ft-btn ft-btn-primary h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+            onClick={() => onNavigateToTab('reports')}
+            className="w-full flex items-center justify-between text-left group"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Transaction</span>
+            <h3 className="font-display text-base sm:text-lg font-bold text-[#111827] dark:text-[#F8FAFC]">
+              This Month ({getMonthLabel(selectedMonthKey, true).split(' ')[0]})
+            </h3>
+            <ChevronRight className="w-4 h-4 text-[#6B7280] group-hover:translate-x-0.5 transition-transform" />
           </button>
-        </div>
 
-        {/* Monthly Income / Expenses / Net Flow Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5 mt-5 border-t border-[#E7EBF0] dark:border-slate-800">
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-[#667085] dark:text-slate-400">
-              <ArrowDownRight className="w-3.5 h-3.5 text-[#159A72]" />
-              <span>Income ({getMonthLabel(selectedMonthKey, true)})</span>
-            </div>
-            <div className="text-lg sm:text-xl font-semibold font-mono-numbers text-[#159A72]">
-              {fmt(monthReport.monthIncome)}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-[#667085] dark:text-slate-400">
-              <ArrowUpRight className="w-3.5 h-3.5 text-[#DC5555]" />
-              <span>Expenses ({getMonthLabel(selectedMonthKey, true)})</span>
-            </div>
-            <div className="text-lg sm:text-xl font-semibold font-mono-numbers text-[#DC5555]">
-              {fmt(monthReport.monthExpenses)}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-xs text-[#667085] dark:text-slate-400">Net Cash Flow</div>
-            <div
-              className={`text-lg sm:text-xl font-semibold font-mono-numbers ${
-                monthReport.monthNetOperatingFlow >= 0
-                  ? 'text-[#172033] dark:text-white'
-                  : 'text-[#DC5555]'
-              }`}
-            >
-              {monthReport.monthNetOperatingFlow > 0 && !isPrivacyMode ? '+' : ''}
-              {fmt(monthReport.monthNetOperatingFlow)}
-            </div>
-          </div>
-        </div>
-      </SurfaceCard>
-
-      {/* Deficit Alert Banner (when operating expenses exceed earned income) */}
-      {isDeficit && (
-        <SurfaceCard className="p-4 sm:p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/10 text-[#D99A32] flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-4 h-4" />
+          <div className="divide-y divide-[#0B1F3B]/8 dark:divide-white/8">
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-xl bg-[#DCFCE7] dark:bg-[#16A34A]/20 text-[#16A34A] dark:text-[#4ADE80] flex items-center justify-center">
+                  <ArrowUp className="w-4 h-4 stroke-[2.2]" />
+                </span>
+                <span className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                  Income
+                </span>
               </div>
-              <div>
-                <div className="text-sm font-semibold text-[#172033] dark:text-white">
-                  Monthly deficit of {fmt(deficitAmount)}
-                </div>
-                <p className="text-xs text-[#667085] dark:text-slate-400 mt-0.5">
-                  {currentMonthAudit
-                    ? `Funded via ${currentMonthAudit.fundingSource.replace('_', ' ')}: ${currentMonthAudit.explanation}`
-                    : 'Expenses exceed income for this month. Record how the shortfall was covered.'}
-                </p>
-              </div>
+              <span className="text-sm sm:text-base font-bold font-mono-numbers text-[#16A34A] dark:text-[#4ADE80]">
+                {fmt(monthReport.monthIncome)}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsDeficitModalOpen(true)}
-              className="min-h-[40px] px-3.5 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs font-semibold text-[#172033] dark:text-slate-200 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors shrink-0"
-            >
-              {currentMonthAudit ? 'Edit Note' : 'Record Funding'}
-            </button>
+
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-xl bg-[#FEE2E2] dark:bg-[#DC2626]/20 text-[#DC2626] dark:text-[#FB7185] flex items-center justify-center">
+                  <ArrowDown className="w-4 h-4 stroke-[2.2]" />
+                </span>
+                <span className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                  Expenses
+                </span>
+              </div>
+              <span className="text-sm sm:text-base font-bold font-mono-numbers text-[#111827] dark:text-[#F8FAFC]">
+                {fmt(monthReport.monthExpenses)}
+              </span>
+            </div>
+
+            <div className="pt-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-xl ft-well text-[#0B1F3B] dark:text-[#C9A24E] flex items-center justify-center">
+                  <ArrowLeftRight className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                  Cash Flow
+                </span>
+              </div>
+              <span
+                className={`text-sm sm:text-base font-bold font-mono-numbers ${
+                  monthReport.monthNetOperatingFlow >= 0
+                    ? 'text-[#16A34A] dark:text-[#4ADE80]'
+                    : 'text-[#DC2626] dark:text-[#FB7185]'
+                }`}
+              >
+                {monthReport.monthNetOperatingFlow >= 0 ? '+' : ''}
+                {fmt(monthReport.monthNetOperatingFlow)}
+              </span>
+            </div>
           </div>
         </SurfaceCard>
-      )}
 
-      {/* Split Column: Upcoming Activity & Expected Salary + Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left / Top: Expected Salary & Upcoming Obligations */}
-        <div className="lg:col-span-5 space-y-4">
-          {/* Expected Salary Card */}
-          {salaryReport.schedules.length > 0 && (
-            <SurfaceCard className="p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
-                  Salary ({getMonthLabel(selectedMonthKey, true)})
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => onNavigateToTab('bills')}
-                  className="text-xs font-medium text-[#3B82F6] hover:underline"
-                >
-                  Manage
-                </button>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <div className="text-xs text-[#667085] dark:text-slate-400">Received</div>
-                  <div className="text-lg font-semibold font-mono-numbers text-[#159A72]">
-                    {fmt(salaryReport.receivedSalary)}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-xs text-[#667085] dark:text-slate-400">Expected</div>
-                  <div className="text-sm font-semibold font-mono-numbers text-[#172033] dark:text-slate-200">
-                    {fmt(salaryReport.expectedSalary)}
-                  </div>
-                </div>
-              </div>
-              {salaryReport.schedules.map((s) => (
-                <div
-                  key={s.item.id}
-                  className="pt-2.5 border-t border-[#E7EBF0] dark:border-slate-800 flex items-center justify-between text-xs gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="font-medium text-[#172033] dark:text-slate-200 truncate">
-                      {s.item.title}
-                    </div>
-                    <div className="text-[#667085] dark:text-slate-400 mt-0.5">
-                      Expected {formatFriendlyDate(s.expectedDate)}
-                      {s.actualDates.length > 0 && ` · Credited ${formatFriendlyDate(s.actualDates[0])}`}
-                    </div>
-                  </div>
-                  <span
-                    className={`font-medium shrink-0 ${
-                      s.status === 'paid'
-                        ? 'text-[#159A72]'
-                        : s.status === 'overdue'
-                        ? 'text-[#DC5555]'
-                        : 'text-[#D99A32]'
-                    }`}
-                  >
-                    {s.status === 'paid'
-                      ? 'Received'
-                      : s.status === 'partially_paid'
-                      ? 'Partial'
-                      : 'Pending'}
-                  </span>
-                </div>
-              ))}
-            </SurfaceCard>
-          )}
-
-          {/* Upcoming Bills & Loan Collections */}
-          <SurfaceCard className="p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
-                Upcoming & Due ({obligations.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => onNavigateToTab('bills')}
-                className="text-xs font-medium text-[#3B82F6] hover:underline"
-              >
-                All schedules
-              </button>
-            </div>
-
-            {obligations.length === 0 ? (
-              <div className="py-6 text-center space-y-1.5">
-                <CalendarClock className="w-6 h-6 text-[#667085] dark:text-slate-500 mx-auto" />
-                <p className="text-xs text-[#667085] dark:text-slate-400">
-                  No overdue or upcoming obligations due soon.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[#E7EBF0] dark:divide-slate-800">
-                {obligations.slice(0, 5).map((item) => {
-                  const isOverdue = item.status === 'overdue';
-                  const isToday = item.status === 'due_today';
-                  return (
-                    <div
-                      key={item.id}
-                      className="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-[#172033] dark:text-slate-100 truncate">
-                          {item.title}
-                        </div>
-                        <div className="text-xs text-[#667085] dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span className="font-mono-numbers font-medium text-[#172033] dark:text-slate-200">
-                            {fmt(item.remainingAmount)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={
-                              isOverdue
-                                ? 'text-[#DC5555] font-medium'
-                                : isToday
-                                ? 'text-[#D99A32] font-medium'
-                                : ''
-                            }
-                          >
-                            {isOverdue
-                              ? `Overdue ${item.daysDiff}d`
-                              : isToday
-                              ? 'Due today'
-                              : `Due in ${item.daysDiff}d`}
-                          </span>
-                        </div>
-                      </div>
-
-                      {item.recurringItem ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPayingBill(item.recurringItem!);
-                            setBillActualAmount(String(item.remainingAmount));
-                            setBillPayDate(todayIST);
-                          }}
-                          className="h-9 px-3 rounded-lg border border-[#E7EBF0] dark:border-slate-700 text-xs font-semibold text-[#172033] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors shrink-0"
-                        >
-                          {item.kind === 'salary' ? 'Credit' : 'Pay'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateToTab('lending')}
-                          className="h-9 px-3 rounded-lg border border-[#E7EBF0] dark:border-slate-700 text-xs font-semibold text-[#172033] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors shrink-0"
-                        >
-                          Collect
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </SurfaceCard>
-        </div>
-
-        {/* Right / Bottom: Recent Activity */}
-        <div className="lg:col-span-7 space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
-              Recent Transactions
+        {/* Top Expenses Card with Gold Bars */}
+        <SurfaceCard className="p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-base sm:text-lg font-bold text-[#111827] dark:text-[#F8FAFC]">
+              Top Expenses
             </h3>
             <button
               type="button"
-              onClick={() => onNavigateToTab('transactions')}
-              className="text-xs font-medium text-[#3B82F6] hover:underline"
+              onClick={() => setShowBudgetTuner((v) => !v)}
+              aria-label="Adjust spend cap"
+              className={`ft-btn px-3 h-8 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 ${
+                showBudgetTuner
+                  ? 'bg-[#0B1F3B] text-white border-[#0B1F3B] dark:bg-[#C9A24E] dark:text-[#0B1F3B]'
+                  : 'bg-[#F4F6F9] dark:bg-[#16233B] text-[#111827] dark:text-[#F8FAFC] border-[#0B1F3B]/12 dark:border-white/12'
+              }`}
             >
-              View all ({transactions.length})
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Cap {isPrivacyMode ? '••••' : `${spendRatioPct}%`}</span>
             </button>
           </div>
 
-          {recentTransactions.length === 0 ? (
-            <EmptyState
-              icon={<Wallet className="w-6 h-6" />}
-              title="No transactions recorded"
-              description="Add your first income, expense, loan, or transfer to begin tracking your cash balance."
-              actionLabel="Add First Transaction"
-              onAction={onOpenQuickAdd}
-            />
+          {topExpenseCategories.length === 0 ? (
+            <div className="py-6 text-center text-xs text-[#6B7280] dark:text-[#94A3B8]">
+              No expenses recorded for {getMonthLabel(selectedMonthKey)}.
+            </div>
           ) : (
-            <SurfaceCard className="divide-y divide-[#E7EBF0] dark:divide-slate-800 overflow-hidden">
+            <div className="space-y-3">
+              {topExpenseCategories.map((cat) => (
+                <div key={cat.category} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-lg ft-well text-[#0B1F3B] dark:text-[#C9A24E] flex items-center justify-center shrink-0">
+                        {renderCategoryIcon(cat.category)}
+                      </span>
+                      <span className="font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                        {cat.label}
+                      </span>
+                    </span>
+                    <span className="font-mono-numbers font-bold text-[#4B5563] dark:text-[#CBD5E1] shrink-0">
+                      {cat.pct}% · {fmt(cat.amount, true)}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full ft-well overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.max(5, cat.pct)}%` }}
+                      transition={{ type: 'spring', stiffness: 240, damping: 26 }}
+                      className="h-full rounded-full bg-[#C9A24E]"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showBudgetTuner && (
+            <div className="pt-3 border-t border-[#0B1F3B]/10 dark:border-white/10">
+              <TactileSlider
+                label="Monthly Spend Cap"
+                value={effectiveBudgetCap}
+                min={10000}
+                max={maxSliderCap}
+                step={5000}
+                onChange={(v) => setCustomBudgetCap(v)}
+                formatValue={(v) => fmt(v, true)}
+                helperText={
+                  budgetHeadroom < 0
+                    ? `Over budget by ${fmt(Math.abs(budgetHeadroom), true)}`
+                    : `${fmt(budgetHeadroom, true)} remaining`
+                }
+                presets={[
+                  ...(monthReport.monthIncome > 10000
+                    ? [{ label: 'Income', value: Math.round(monthReport.monthIncome / 5000) * 5000 }]
+                    : []),
+                  { label: '₹1L', value: 100000 },
+                  { label: '₹2L', value: 200000 },
+                ]}
+              />
+            </div>
+          )}
+        </SurfaceCard>
+      </div>
+
+      {/* 5. Compact Commitments & Capital Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('bills')}
+          className="ft-btn ft-card ft-brutal-press rounded-2xl p-4 text-left flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[#6B7280] dark:text-[#94A3B8]">Salary</div>
+            <div className="text-base sm:text-lg font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC] truncate mt-0.5">
+              {fmt(salaryReport.receivedSalary || salaryReport.expectedSalary, true)}
+            </div>
+            <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] truncate mt-0.5">
+              {primarySalarySchedule
+                ? primarySalarySchedule.actualDates.length > 0
+                  ? `Credited ${formatFriendlyDate(primarySalarySchedule.actualDates[0])}`
+                  : `Due ${formatFriendlyDate(primarySalarySchedule.expectedDate)}`
+                : 'No schedule set'}
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-[#0B1F3B] text-white flex items-center justify-center shrink-0">
+            <Calendar className="w-4.5 h-4.5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateToTab('lending')}
+          className="ft-btn ft-card ft-brutal-press rounded-2xl p-4 text-left flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[#6B7280] dark:text-[#94A3B8]">Lending</div>
+            <div className="text-base sm:text-lg font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC] truncate mt-0.5">
+              {fmt(loanSummary.totalOutstandingPrincipal, true)}
+            </div>
+            <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] truncate mt-0.5">
+              {activeLoansCount} active · {fmt(loanSummary.totalInterestReceivedAllTime, true)} int
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-[#C9A24E] text-[#0B1F3B] flex items-center justify-center shrink-0">
+            <Users className="w-4.5 h-4.5" />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onNavigateToTab(
+              activeDebtsCount === 0 && businesses.length > 0 ? 'business' : 'debts'
+            )
+          }
+          className="ft-btn ft-card ft-brutal-press rounded-2xl p-4 text-left flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[#6B7280] dark:text-[#94A3B8]">
+              Debt &amp; Equity
+            </div>
+            <div className="text-base sm:text-lg font-extrabold font-mono-numbers text-[#111827] dark:text-[#F8FAFC] truncate mt-0.5">
+              {fmt(netDeployedCapital, true)}
+            </div>
+            <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] truncate mt-0.5">
+              {activeDebtsCount} debt · {businesses.length} business
+            </div>
+          </div>
+          <div className="w-10 h-10 rounded-xl ft-well text-[#0B1F3B] dark:text-[#C9A24E] flex items-center justify-center shrink-0">
+            <Landmark className="w-4.5 h-4.5" />
+          </div>
+        </button>
+      </div>
+
+      {/* Deficit Alert Banner */}
+      {isDeficit && (
+        <div className="rounded-2xl p-4 bg-[#FEF3C7] dark:bg-[#C9A24E]/15 border border-[#C9A24E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-4.5 h-4.5 text-[#B45309] dark:text-[#D4AF5A] mt-0.5 shrink-0" />
+            <div>
+              <div className="text-sm font-bold text-[#111827] dark:text-[#F8FAFC]">
+                Monthly deficit of {fmt(deficitAmount)}
+              </div>
+              <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1] mt-0.5">
+                {currentMonthAudit
+                  ? `Funded via ${currentMonthAudit.fundingSource.replace('_', ' ')}: ${currentMonthAudit.explanation}`
+                  : 'Expenses exceed income for this month.'}
+              </p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setIsDeficitModalOpen(true)}>
+            {currentMonthAudit ? 'Edit Note' : 'Record Funding'}
+          </Button>
+        </div>
+      )}
+
+      {/* 6. Tabbed Activity Card */}
+      <SurfaceCard className="overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#0B1F3B]/8 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 bg-[#F4F6F9]/60 dark:bg-[#0D1626]">
+          <SegmentedTabs
+            size="sm"
+            value={activityTab}
+            onChange={setActivityTab}
+            options={[
+              { value: 'recent', label: 'Recent', badge: transactions.length },
+              { value: 'due', label: 'Due Soon', badge: obligations.length },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => onNavigateToTab(activityTab === 'recent' ? 'transactions' : 'bills')}
+            className="text-xs font-bold text-[#0B1F3B] dark:text-[#C9A24E] hover:underline"
+          >
+            {activityTab === 'recent' ? 'All transactions' : 'All schedules'}
+          </button>
+        </div>
+
+        {activityTab === 'recent' ? (
+          recentTransactions.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<Wallet className="w-5 h-5" />}
+                title="No transactions recorded"
+                description="Add your first income, expense, or transfer in 3 taps."
+                actionLabel="Add Transaction"
+                onAction={() => onOpenQuickAdd('expense')}
+              />
+            </div>
+          ) : (
+            <div className="divide-y divide-[#0B1F3B]/8 dark:divide-white/8">
               {recentTransactions.map((tx) => {
                 const cls = classifyTransaction(tx);
                 const amountColor = cls.isTransfer
-                  ? 'text-[#667085] dark:text-slate-400'
+                  ? 'text-[#0B1F3B] dark:text-[#C9A24E]'
                   : cls.cashDelta >= 0
-                  ? 'text-[#159A72]'
-                  : 'text-[#172033] dark:text-slate-100';
+                  ? 'text-[#16A34A] dark:text-[#4ADE80]'
+                  : 'text-[#DC2626] dark:text-[#FB7185]';
 
                 return (
                   <div
                     key={tx.id}
-                    className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F6F8FB]/70 dark:hover:bg-slate-800/40 transition-colors"
+                    className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F4F6F9]/75 dark:hover:bg-[#16233B] transition-colors"
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-[#172033] dark:text-slate-100 truncate">
-                        {tx.title}
-                      </div>
-                      <div className="text-xs text-[#667085] dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
-                        <span>{formatFriendlyDate(tx.date, todayIST)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{CATEGORY_LABELS[tx.category] || tx.category}</span>
-                        {tx.salaryPeriod && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>Period {tx.salaryPeriod}</span>
-                          </>
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <span
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          cls.isTransfer
+                            ? 'bg-[#E8EDF4] text-[#0B1F3B] dark:bg-[#16233B] dark:text-[#C9A24E]'
+                            : cls.cashDelta >= 0
+                            ? 'bg-[#DCFCE7] text-[#16A34A] dark:bg-[#16A34A]/20 dark:text-[#4ADE80]'
+                            : 'ft-well text-[#4B5563] dark:text-[#CBD5E1]'
+                        }`}
+                      >
+                        {cls.isTransfer ? (
+                          <ArrowLeftRight className="w-4 h-4" />
+                        ) : cls.cashDelta >= 0 ? (
+                          <ArrowDownRight className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
                         )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                          {tx.title}
+                        </div>
+                        <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] flex items-center gap-1.5 mt-0.5 truncate">
+                          <span className="font-mono-numbers">{formatFriendlyDate(tx.date, todayIST)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{CATEGORY_LABELS[tx.category] || tx.category}</span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`text-sm font-mono-numbers font-semibold ${amountColor}`}>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className={`text-sm font-mono-numbers font-bold mr-1 ${amountColor}`}>
                         {isPrivacyMode
                           ? '••••'
                           : `${cls.isTransfer ? '' : cls.cashDelta >= 0 ? '+' : '-'}${formatCurrency(
@@ -638,7 +968,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditTransaction(tx)}
-                        className="p-2 text-[#667085] hover:text-[#3B82F6] rounded-lg hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors"
+                        className="ft-btn min-w-[38px] min-h-[38px] sm:min-w-[34px] sm:min-h-[34px] text-[#6B7280] hover:text-[#0B1F3B] dark:hover:text-[#C9A24E] rounded-xl hover:bg-[#EDF1F7] dark:hover:bg-[#16233B] flex items-center justify-center"
                         aria-label={`Edit ${tx.title}`}
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -646,7 +976,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteTx(tx)}
-                        className="p-2 text-[#667085] hover:text-[#DC5555] rounded-lg hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors"
+                        className="ft-btn hidden sm:flex min-w-[34px] min-h-[34px] text-[#6B7280] hover:text-[#DC2626] dark:hover:text-[#FB7185] rounded-xl hover:bg-[#FEE2E2] dark:hover:bg-[#DC2626]/15 items-center justify-center"
                         aria-label={`Delete ${tx.title}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -655,71 +985,90 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 );
               })}
-            </SurfaceCard>
-          )}
-        </div>
-      </div>
+            </div>
+          )
+        ) : obligations.length === 0 ? (
+          <div className="py-10 text-center space-y-2 px-4">
+            <CalendarClock className="w-5 h-5 text-[#6B7280] mx-auto" />
+            <p className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
+              No overdue or upcoming obligations due soon.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#0B1F3B]/8 dark:divide-white/8">
+            {obligations.slice(0, 5).map((item) => {
+              const isOverdue = item.status === 'overdue';
+              const isToday = item.status === 'due_today';
+              return (
+                <div
+                  key={item.id}
+                  className="px-4 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                      {item.title}
+                    </div>
+                    <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] flex items-center gap-1.5 mt-0.5">
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
+                        {fmt(item.remainingAmount)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={
+                          isOverdue
+                            ? 'text-[#DC2626] dark:text-[#FB7185] font-semibold'
+                            : isToday
+                            ? 'text-[#D97706] dark:text-[#FBBF24] font-semibold'
+                            : ''
+                        }
+                      >
+                        {isOverdue
+                          ? `Overdue ${item.daysDiff}d`
+                          : isToday
+                          ? 'Due today'
+                          : `Due in ${item.daysDiff}d`}
+                      </span>
+                    </div>
+                  </div>
 
-      {/* Progressive Disclosure Portfolio Strip: Lending, Business, Liabilities */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('lending')}
-          className="ft-card rounded-2xl p-4 text-left hover:border-[#3B82F6]/50 transition-colors space-y-1.5"
-        >
-          <div className="flex items-center justify-between text-xs text-[#667085] dark:text-slate-400">
-            <span>Money Lent (Receivable)</span>
-            <HandCoins className="w-4 h-4 text-[#172B4D] dark:text-blue-400" />
+                  {item.recurringItem ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setPayingBill(item.recurringItem!);
+                        setBillActualAmount(String(item.remainingAmount));
+                        setBillPayDate(todayIST);
+                      }}
+                    >
+                      {item.kind === 'salary' ? 'Credit' : 'Pay'}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onNavigateToTab('lending')}
+                    >
+                      Collect
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
           </div>
-          <div className="text-lg font-semibold font-mono-numbers text-[#172033] dark:text-white">
-            {fmt(loanSummary.totalOutstandingPrincipal)}
-          </div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">
-            Interest due this cycle: {fmt(loanSummary.totalCurrentCycleInterestOutstanding)}
-          </div>
-        </button>
+        )}
+      </SurfaceCard>
 
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('business')}
-          className="ft-card rounded-2xl p-4 text-left hover:border-[#3B82F6]/50 transition-colors space-y-1.5"
-        >
-          <div className="flex items-center justify-between text-xs text-[#667085] dark:text-slate-400">
-            <span>Business Capital</span>
-            <Briefcase className="w-4 h-4 text-[#172B4D] dark:text-blue-400" />
-          </div>
-          <div className="text-lg font-semibold font-mono-numbers text-[#172033] dark:text-white">
-            {fmt(businessSummary.netCapitalInvested)}
-          </div>
-          <div className="text-xs text-[#159A72]">
-            Dividends received: {fmt(businessSummary.totalDividendsReceived)}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigateToTab('debts')}
-          className="ft-card rounded-2xl p-4 text-left hover:border-[#3B82F6]/50 transition-colors space-y-1.5"
-        >
-          <div className="flex items-center justify-between text-xs text-[#667085] dark:text-slate-400">
-            <span>Borrowed Liabilities</span>
-            <Landmark className="w-4 h-4 text-[#172B4D] dark:text-blue-400" />
-          </div>
-          <div className="text-lg font-semibold font-mono-numbers text-[#172033] dark:text-white">
-            {fmt(debtSummary.totalOutstandingLiability)}
-          </div>
-          <div className="text-xs text-[#667085] dark:text-slate-400">
-            {debtSummary.activeDebtCount} active debt(s)
-          </div>
-        </button>
-      </div>
-
-      {/* Actual Bill Amount Entry Modal */}
+      {/* Quick Bill Pay Modal */}
       <ModalSheet
         isOpen={!!payingBill}
         onClose={() => setPayingBill(null)}
         title={payingBill?.type === 'income' ? 'Confirm Salary / Inflow' : 'Record Bill Payment'}
-        subtitle={payingBill ? `Expected: ${formatCurrency(payingBill.amount, currency, { notation })}` : undefined}
+        subtitle={
+          payingBill
+            ? `Expected: ${formatCurrency(payingBill.amount, currency, { notation })}`
+            : undefined
+        }
         maxWidthClass="max-w-sm"
       >
         {payingBill && (
@@ -739,7 +1088,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="space-y-4"
           >
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Actual Amount ({currency})
               </label>
               <input
@@ -748,31 +1097,44 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 inputMode="decimal"
                 value={billActualAmount}
                 onChange={(e) => setBillActualAmount(e.target.value)}
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-base font-mono-numbers font-semibold text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+                className="ft-input w-full h-11 px-3 rounded-xl text-base font-mono-numbers font-bold"
                 required
               />
             </div>
 
+            {payingBill.amount > 0 && (
+              <TactileSlider
+                label="Quick Adjust"
+                value={parseFloat(billActualAmount || '0') || 0}
+                min={0}
+                max={Math.round(payingBill.amount * 1.5)}
+                step={Math.max(10, Math.round(payingBill.amount / 20))}
+                onChange={(v) => setBillActualAmount(String(v))}
+                formatValue={(v) => fmt(v)}
+                presets={[
+                  { label: '50%', value: Math.round(payingBill.amount * 0.5) },
+                  { label: '100%', value: payingBill.amount },
+                ]}
+              />
+            )}
+
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Actual Payment / Receipt Date
               </label>
               <input
                 type="date"
                 value={billPayDate}
                 onChange={(e) => setBillPayDate(e.target.value)}
-                className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+                className="ft-input w-full h-11 px-3 rounded-xl text-sm font-mono-numbers"
                 required
               />
             </div>
 
-            <button
-              type="submit"
-              className="ft-btn ft-btn-primary w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
-            >
+            <Button type="submit" variant="primary" size="md" className="w-full">
               <CheckCircle2 className="w-4 h-4" />
               <span>Confirm Payment</span>
-            </button>
+            </Button>
           </form>
         )}
       </ModalSheet>
@@ -803,7 +1165,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           }}
           className="space-y-4"
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             {[
               { id: 'savings', label: 'Existing Savings' },
               { id: 'credit_card', label: 'Credit Card' },
@@ -815,10 +1177,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 key={src.id}
                 onClick={() => setFundingSource(src.id as DeficitAuditEntry['fundingSource'])}
-                className={`p-2.5 rounded-xl border text-xs font-medium text-left transition-colors ${
+                className={`ft-btn p-2.5 rounded-xl border text-xs font-semibold text-left ${
                   fundingSource === src.id
-                    ? 'border-[#172B4D] dark:border-blue-500 bg-[#F1F5F9] dark:bg-blue-500/15 text-[#172033] dark:text-white font-semibold'
-                    : 'border-[#E7EBF0] dark:border-slate-700 text-[#667085] dark:text-slate-300'
+                    ? 'border-[#0B1F3B] bg-[#0B1F3B] text-white dark:bg-[#C9A24E] dark:text-[#0B1F3B]'
+                    : 'border-[#0B1F3B]/15 dark:border-white/12 bg-[#FFFFFF] dark:bg-[#111B2E] text-[#4B5563] dark:text-[#CBD5E1]'
                 }`}
               >
                 {src.label}
@@ -827,7 +1189,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-semibold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Explanation
             </label>
             <textarea
@@ -835,28 +1197,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onChange={(e) => setDeficitExplanation(e.target.value)}
               rows={3}
               placeholder="Briefly note how the shortfall was covered..."
-              className="w-full p-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6] resize-none"
+              className="ft-input w-full p-3 rounded-xl text-sm resize-none"
               required
             />
           </div>
 
           <div className="flex gap-2.5">
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="md"
               onClick={() => {
                 setDismissedDeficitMonth(selectedMonthKey);
                 setIsDeficitModalOpen(false);
               }}
-              className="flex-1 h-11 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#667085] dark:text-slate-300"
+              className="flex-1"
             >
               Later
-            </button>
-            <button
-              type="submit"
-              className="ft-btn ft-btn-primary flex-1 h-11 rounded-xl text-xs sm:text-sm font-semibold"
-            >
+            </Button>
+            <Button type="submit" variant="primary" size="md" className="flex-1">
               Save Note
-            </button>
+            </Button>
           </div>
         </form>
       </ModalSheet>

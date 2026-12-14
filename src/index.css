@@ -4,33 +4,53 @@
 
 @layer base {
   :root {
-    --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-serif: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --ft-bg: #F6F8FB;
+    /* Hybrid UI: Neumorphism x Brutalism x Card Design — Light */
+    --ft-bg: #F4F6F9;
     --ft-surface: #FFFFFF;
-    --ft-surface-muted: #F1F5F9;
-    --ft-navy: #172B4D;
-    --ft-blue: #3B82F6;
-    --ft-text: #172033;
-    --ft-text-secondary: #667085;
-    --ft-border: #E7EBF0;
-    --ft-positive: #159A72;
-    --ft-negative: #DC5555;
-    --ft-warning: #D99A32;
+    --ft-surface-muted: #EDF1F7;
+    --ft-well: #E8EDF4;
+    --ft-ink: #111827;
+    --ft-primary: #0B1F3B;
+    --ft-primary-hover: #142E54;
+    --ft-primary-foreground: #FFFFFF;
+    --ft-gold: #C9A24E;
+    --ft-gold-hover: #D6B260;
+    --ft-text: #111827;
+    --ft-text-secondary: #4B5563;
+    --ft-text-muted: #6B7280;
+    --ft-border: rgba(11, 31, 59, 0.11);
+    --ft-divider: rgba(11, 31, 59, 0.08);
+    --ft-positive: #16A34A;
+    --ft-negative: #DC2626;
+    --ft-warning: #D97706;
     font-size: 16px;
   }
 
   .dark {
-    --ft-bg: #0B1120;
-    --ft-surface: #111827;
-    --ft-surface-muted: #1E293B;
-    --ft-navy: #F8FAFC;
-    --ft-blue: #60A5FA;
+    /* Hybrid UI: Midnight Navy Dark Mode */
+    --ft-bg: #0A111F;
+    --ft-surface: #111B2E;
+    --ft-surface-muted: #16233B;
+    --ft-well: #0D1626;
+    --ft-ink: #F8FAFC;
+    --ft-primary: #C9A24E;
+    --ft-primary-hover: #D6B260;
+    --ft-primary-foreground: #0B1F3B;
+    --ft-gold: #D4AF5A;
+    --ft-gold-hover: #DFBE72;
     --ft-text: #F8FAFC;
-    --ft-text-secondary: #94A3B8;
-    --ft-border: #1E293B;
+    --ft-text-secondary: #CBD5E1;
+    --ft-text-muted: #94A3B8;
+    --ft-border: rgba(255, 255, 255, 0.1);
+    --ft-divider: rgba(255, 255, 255, 0.08);
+    --ft-positive: #4ADE80;
+    --ft-negative: #FB7185;
+    --ft-warning: #FBBF24;
   }
 
   body {
@@ -39,16 +59,27 @@
     color: var(--ft-text);
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: none;
-    transition: background-color 0.18s ease, color 0.18s ease;
+    transition: background-color 0.2s ease, color 0.2s ease;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4, h5, h6, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .font-editorial {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
 
   .font-mono-numbers {
-    font-family: var(--font-mono);
+    font-family: var(--font-body);
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.015em;
   }
 
   .tabular-nums {
@@ -56,40 +87,280 @@
   }
 }
 
-/* Single-elevation crisp surface */
+/* Hybrid Card Surface: Clean White Card + Soft Neumorphic Depth + Crisp Edge */
 .ft-card {
-  background-color: #FFFFFF;
-  border: 1px solid #E7EBF0;
+  background-color: var(--ft-surface);
+  border: 1.5px solid rgba(11, 31, 59, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 6px rgba(11, 31, 59, 0.04),
+    0 10px 24px -6px rgba(11, 31, 59, 0.07);
 }
 .dark .ft-card {
-  background-color: #111827;
-  border-color: #1E293B;
+  background-color: var(--ft-surface);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
-/* Subtle interactive button transitions */
+/* Soft Recessed Neumorphic Well */
+.ft-well {
+  background-color: var(--ft-well);
+  border: 1px solid rgba(11, 31, 59, 0.08);
+  box-shadow:
+    inset 2px 2px 5px rgba(11, 31, 59, 0.07),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+.dark .ft-well {
+  background-color: var(--ft-well);
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.5),
+    inset -1px -1px 3px rgba(255, 255, 255, 0.04);
+}
+
+/* Midnight Navy Net Worth Hero Card */
+.ft-cashflow-hero {
+  background:
+    radial-gradient(110% 90% at 92% 10%, rgba(201, 162, 78, 0.16) 0%, rgba(201, 162, 78, 0) 58%),
+    linear-gradient(135deg, #0E274A 0%, #0B1F3B 55%, #071529 100%);
+  border: 1.5px solid #061224;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 0 #050E1C,
+    0 14px 28px -6px rgba(11, 31, 59, 0.34);
+}
+.dark .ft-cashflow-hero {
+  background:
+    radial-gradient(110% 90% at 92% 10%, rgba(201, 162, 78, 0.2) 0%, rgba(201, 162, 78, 0) 58%),
+    linear-gradient(135deg, #13315C 0%, #0B1F3B 55%, #071326 100%);
+  border: 1.5px solid rgba(201, 162, 78, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 0 #040914,
+    0 16px 34px rgba(0, 0, 0, 0.55);
+}
+
+.ft-vault-hero {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F6F9 100%);
+  border: 1.5px solid rgba(11, 31, 59, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 8px 20px -6px rgba(11, 31, 59, 0.1);
+}
+.dark .ft-vault-hero {
+  background: linear-gradient(180deg, #16233B 0%, #111B2E 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+/* Champagne Gold Executive Card */
+.ft-gold-card {
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.42) 0%, transparent 45%),
+    radial-gradient(circle at 86% 82%, rgba(11, 31, 59, 0.22) 0%, transparent 55%),
+    linear-gradient(135deg, #DFBE74 0%, #C9A24E 52%, #AD8635 100%);
+  border: 1.5px solid #0B1F3B;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+    0 4px 0 #0B1F3B,
+    0 12px 24px rgba(11, 31, 59, 0.22);
+}
+
+/* Tactile Neumorphic Input with Crisp Focus Ring */
+.ft-input {
+  background-color: #EDF1F7;
+  border: 1.5px solid rgba(11, 31, 59, 0.14);
+  color: #111827;
+  box-shadow:
+    inset 1.5px 1.5px 3px rgba(11, 31, 59, 0.07),
+    inset -1.5px -1.5px 3px rgba(255, 255, 255, 0.85);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.ft-input::placeholder {
+  color: #6B7280;
+}
+.ft-input:focus {
+  outline: none;
+  background-color: #FFFFFF;
+  border-color: #0B1F3B;
+  box-shadow:
+    0 0 0 3px rgba(201, 162, 78, 0.35);
+}
+.dark .ft-input {
+  background-color: #0D1626;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #F8FAFC;
+  box-shadow:
+    inset 2px 2px 4px rgba(0, 0, 0, 0.45),
+    inset -1px -1px 2px rgba(255, 255, 255, 0.04);
+}
+.dark .ft-input::placeholder {
+  color: #94A3B8;
+}
+.dark .ft-input:focus {
+  background-color: #111B2E;
+  border-color: #C9A24E;
+  box-shadow: 0 0 0 3px rgba(201, 162, 78, 0.28);
+}
+
+/* Hybrid Tactile Button Physics (Neumorphic Lift + Brutalist Snap) */
 .ft-btn {
-  transition: background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-    color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
 }
-.ft-btn:active {
-  transform: scale(0.985);
+.ft-btn:focus-visible {
+  outline: 2.5px solid #C9A24E;
+  outline-offset: 2px;
 }
 
-.ft-btn-primary {
-  background-color: #172B4D;
-  color: #FFFFFF;
+.ft-brutal-press {
+  box-shadow:
+    0 2px 0 rgba(11, 31, 59, 0.16),
+    0 4px 10px rgba(11, 31, 59, 0.06);
 }
-.ft-btn-primary:hover {
-  background-color: #1F3864;
+.dark .ft-brutal-press {
+  box-shadow:
+    0 2px 0 #040914,
+    0 6px 14px rgba(0, 0, 0, 0.35);
+}
+.ft-brutal-press:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 3px 0 rgba(11, 31, 59, 0.2),
+    0 8px 16px rgba(11, 31, 59, 0.09);
+}
+.ft-brutal-press:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.985);
+  box-shadow: 0 0 0 rgba(11, 31, 59, 0.1);
+}
+
+/* Midnight Navy Primary Button */
+.ft-btn-primary {
+  background: linear-gradient(180deg, #122E56 0%, #0B1F3B 100%);
+  color: #FFFFFF;
+  border: 1.5px solid #071529;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 0 #050E1C,
+    0 6px 14px rgba(11, 31, 59, 0.22);
+}
+.ft-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #173868 0%, #0E2647 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 4px 0 #050E1C,
+    0 10px 18px rgba(11, 31, 59, 0.28);
+}
+.ft-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #050E1C;
 }
 .dark .ft-btn-primary {
-  background-color: #3B82F6;
-  color: #FFFFFF;
+  background: linear-gradient(180deg, #D9B768 0%, #C9A24E 100%);
+  color: #0B1F3B;
+  border: 1.5px solid #967428;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 3px 0 #040914,
+    0 6px 16px rgba(201, 162, 78, 0.25);
 }
-.dark .ft-btn-primary:hover {
-  background-color: #2563EB;
+.dark .ft-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #E2C37B 0%, #D3AE5D 100%);
+}
+
+/* Champagne Gold Accent Button */
+.ft-btn-gold {
+  background: linear-gradient(180deg, #D8B665 0%, #C9A24E 100%);
+  color: #0B1F3B;
+  border: 1.5px solid #8F6F28;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 3px 0 #7C5F1E,
+    0 8px 18px rgba(201, 162, 78, 0.34);
+}
+.ft-btn-gold:hover:not(:disabled) {
+  background: linear-gradient(180deg, #E2C376 0%, #D3AD59 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 4px 0 #7C5F1E,
+    0 10px 22px rgba(201, 162, 78, 0.42);
+}
+.ft-btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #7C5F1E;
+}
+
+.ft-btn-emerald {
+  background: linear-gradient(180deg, #16A34A 0%, #15803D 100%);
+  color: #FFFFFF;
+  border: 1.5px solid #14532D;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 3px 0 #0F3D21,
+    0 6px 14px rgba(21, 128, 61, 0.24);
+}
+.ft-btn-emerald:hover:not(:disabled) {
+  background: linear-gradient(180deg, #1FB655 0%, #168F44 100%);
+  transform: translateY(-1px);
+}
+.ft-btn-emerald:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0F3D21;
+}
+
+/* Tactile Range Slider */
+.ft-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 36px;
+  background: transparent;
+  cursor: pointer;
+}
+.ft-range:focus {
+  outline: none;
+}
+.ft-range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 9999px;
+  background: transparent;
+}
+.ft-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: #C9A24E;
+  border: 2.5px solid #0B1F3B;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    0 2px 6px rgba(11, 31, 59, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.ft-range:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+}
+.dark .ft-range::-webkit-slider-thumb {
+  background: #D4AF5A;
+  border-color: #FFFFFF;
+}
+.ft-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #C9A24E;
+  border: 2.5px solid #0B1F3B;
 }
 
 /* Smooth No-Scrollbar Utility */
@@ -99,6 +370,18 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+@keyframes ft-gold-shimmer {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+.ft-shimmer-sweep {
+  animation: ft-gold-shimmer 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

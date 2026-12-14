@@ -35,7 +35,8 @@ import { replaceAllVaultDocumentsInIDB } from '../utils/vaultDb';
 import { formatCurrency, formatFileSize } from '../utils/formatters';
 import { getTodayIST, WorkingDaysRule } from '../utils/dates';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { ConfirmDialog, ModalSheet } from './ui/Primitives';
+import { Button, ConfirmDialog, ModalSheet } from './ui/Primitives';
+import { SegmentedTabs, TactileSwitch } from './ui/InteractiveControls';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -57,7 +58,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Opening Balance state
   const [openingBalanceInput, setOpeningBalanceInput] = useState(
     settings.openingBalance !== undefined ? String(settings.openingBalance) : ''
   );
@@ -65,27 +65,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings.openingBalanceDate || getTodayIST()
   );
 
-  // PIN change state
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinMessage, setPinMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
-  // Master recovery password state
   const [newMasterPassword, setNewMasterPassword] = useState('');
   const [confirmMasterPassword, setConfirmMasterPassword] = useState('');
   const [masterMessage, setMasterMessage] = useState<{ text: string; isError: boolean } | null>(
     null
   );
 
-  // Import validation preview state
   const [importPreview, setImportPreview] = useState<BackupValidationReport | null>(null);
   const [isApplyingImport, setIsApplyingImport] = useState(false);
 
-  // Confirm dialogs
   const [confirmWipeOpen, setConfirmWipeOpen] = useState(false);
   const [confirmRollbackOpen, setConfirmRollbackOpen] = useState(false);
 
-  // Status banner
   const [banner, setBanner] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
@@ -228,6 +223,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const hasMigrationSnap =
     typeof window !== 'undefined' && localStorage.getItem(KEYS.PRE_MIGRATION_SNAPSHOT) !== null;
 
+  const monthlyOverrides = settings.openingBalances
+    ? Object.entries(settings.openingBalances).sort(([a], [b]) => a.localeCompare(b))
+    : [];
+
   return (
     <>
       <ModalSheet
@@ -240,10 +239,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="space-y-6">
           {banner && (
             <div
-              className={`p-3 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 border ${
+              className={`p-3 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 border ${
                 banner.isError
-                  ? 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-[#DC5555]'
-                  : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-[#159A72]'
+                  ? 'bg-[#FEE2E2] dark:bg-[#DC2626]/15 border-[#DC2626] text-[#DC2626] dark:text-[#FB7185]'
+                  : 'bg-[#DCFCE7] dark:bg-[#16A34A]/20 border-[#16A34A]/40 text-[#15803D] dark:text-[#4ADE80]'
               }`}
             >
               {banner.isError ? (
@@ -257,12 +256,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* 1. Opening Balance */}
           <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#667085] dark:text-slate-400 flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-[#172B4D] dark:text-blue-400" />
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-[#C9A24E]" />
               <span>Opening Cash Balance</span>
             </h3>
-            <p className="text-xs text-[#667085] dark:text-slate-400 leading-relaxed">
-              Available Cash Balance = Opening Balance + Cash Inflows - Cash Outflows. Can be positive, zero, or negative.
+            <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1] leading-relaxed">
+              Available Cash = Opening Balance + Inflows − Outflows.
             </p>
             <form onSubmit={handleSaveOpeningBalance} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <input
@@ -271,149 +270,179 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={openingBalanceInput}
                 onChange={(e) => setOpeningBalanceInput(e.target.value)}
                 placeholder="e.g. 25000"
-                className="h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+                className="ft-input h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
               <input
                 type="date"
                 value={openingDateInput}
                 onChange={(e) => setOpeningDateInput(e.target.value)}
-                className="h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none"
+                className="ft-input h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
-              <button
-                type="submit"
-                className="ft-btn ft-btn-primary h-11 px-4 rounded-xl text-xs sm:text-sm font-semibold"
-              >
+              <Button type="submit" variant="primary" size="sm" className="h-10">
                 Save Opening Balance
-              </button>
+              </Button>
             </form>
+
+            {monthlyOverrides.length > 0 && (
+              <div className="ft-well rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="space-y-0.5">
+                  <span className="font-bold text-[#111827] dark:text-[#F8FAFC] block">
+                    Monthly Opening Anchors Imported
+                  </span>
+                  <span className="text-[#4B5563] dark:text-[#CBD5E1] font-mono-numbers">
+                    {monthlyOverrides
+                      .map(([mk, val]) => `${mk}: ${formatCurrency(val, settings.currency, { notation: settings.numberNotation })}`)
+                      .join(' · ')}
+                  </span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onUpdateSettings({ openingBalances: undefined });
+                    showBanner('Monthly opening balance anchors cleared.');
+                  }}
+                >
+                  Clear Anchors
+                </Button>
+              </div>
+            )}
           </section>
 
           {/* 2. Working Days & Currency */}
-          <section className="space-y-3 pt-4 border-t border-[#E7EBF0] dark:border-slate-800">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#667085] dark:text-slate-400 flex items-center gap-2">
-              <CalendarClock className="w-4 h-4 text-[#3B82F6]" />
-              <span>Salary Working-Day Rule & Formatting</span>
+          <section className="space-y-3 pt-4 border-t border-[#0B1F3B]/10 dark:border-white/10">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[#C9A24E]" />
+              <span>Salary Working-Day Rule &amp; Formatting</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
                   Working Week
-                </label>
-                <select
+                </span>
+                <SegmentedTabs
+                  fullWidth
+                  size="sm"
                   value={settings.workingDaysRule || 'mon_sat'}
-                  onChange={(e) =>
-                    onUpdateSettings({ workingDaysRule: e.target.value as WorkingDaysRule })
-                  }
-                  className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium text-[#172033] dark:text-white"
-                >
-                  <option value="mon_sat">Mon–Sat (Sunday off)</option>
-                  <option value="mon_fri">Mon–Fri (Sat & Sun off)</option>
-                </select>
+                  onChange={(val) => onUpdateSettings({ workingDaysRule: val as WorkingDaysRule })}
+                  options={[
+                    { value: 'mon_sat', label: 'Mon–Sat' },
+                    { value: 'mon_fri', label: 'Mon–Fri' },
+                  ]}
+                />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1">
-                  Currency
-                </label>
-                <select
-                  value={settings.currency}
-                  onChange={(e) => onUpdateSettings({ currency: e.target.value as CurrencyCode })}
-                  className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium text-[#172033] dark:text-white"
-                >
-                  <option value="INR">₹ INR</option>
-                  <option value="USD">$ USD</option>
-                  <option value="EUR">€ EUR</option>
-                  <option value="GBP">£ GBP</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1">
-                  Grouping
-                </label>
-                <select
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
+                  Number Grouping
+                </span>
+                <SegmentedTabs
+                  fullWidth
+                  size="sm"
                   value={settings.numberNotation}
-                  onChange={(e) =>
-                    onUpdateSettings({ numberNotation: e.target.value as 'indian' | 'standard' })
-                  }
-                  className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium text-[#172033] dark:text-white"
-                >
-                  <option value="indian">Indian (Lakh / Cr)</option>
-                  <option value="standard">Standard (K / M)</option>
-                </select>
+                  onChange={(val) => onUpdateSettings({ numberNotation: val as 'indian' | 'standard' })}
+                  options={[
+                    { value: 'indian', label: 'Indian (Lakh)' },
+                    { value: 'standard', label: 'Standard (K/M)' },
+                  ]}
+                />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
+                Primary Currency
+              </span>
+              <SegmentedTabs
+                fullWidth
+                size="sm"
+                value={settings.currency}
+                onChange={(val) => onUpdateSettings({ currency: val as CurrencyCode })}
+                options={[
+                  { value: 'INR', label: '₹ INR' },
+                  { value: 'USD', label: '$ USD' },
+                  { value: 'EUR', label: '€ EUR' },
+                  { value: 'GBP', label: '£ GBP' },
+                ]}
+              />
             </div>
           </section>
 
           {/* 3. Theme */}
-          <section className="space-y-3 pt-4 border-t border-[#E7EBF0] dark:border-slate-800">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#667085] dark:text-slate-400 flex items-center gap-2">
-              <Sun className="w-4 h-4 text-[#D99A32]" />
+          <section className="space-y-3 pt-4 border-t border-[#0B1F3B]/10 dark:border-white/10">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-2">
+              <Sun className="w-4 h-4 text-[#C9A24E]" />
               <span>Appearance</span>
             </h3>
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ theme: 'light' })}
-                className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
+                className={`ft-btn ft-brutal-press p-3 rounded-xl border text-left flex items-center gap-3 ${
                   settings.theme === 'light'
-                    ? 'border-[#172B4D] bg-blue-50/40 dark:bg-blue-500/10'
-                    : 'border-[#E7EBF0] dark:border-slate-700'
+                    ? 'border-[#0B1F3B] bg-[#0B1F3B] text-white'
+                    : 'border-[#0B1F3B]/14 dark:border-white/12 bg-[#EDF1F7] dark:bg-[#16233B] text-[#111827] dark:text-[#F8FAFC]'
                 }`}
               >
-                <Sun className="w-4 h-4 text-[#D99A32]" />
+                <Sun className={`w-4 h-4 ${settings.theme === 'light' ? 'text-[#C9A24E]' : 'text-[#D97706] dark:text-[#FBBF24]'}`} />
                 <div>
-                  <div className="text-sm font-semibold text-[#172033] dark:text-white">Light</div>
-                  <div className="text-xs text-[#667085]">Crisp neutral slate</div>
+                  <div className="text-sm font-bold">Light</div>
+                  <div className={`text-xs ${settings.theme === 'light' ? 'text-white/80' : 'text-[#6B7280] dark:text-[#94A3B8]'}`}>
+                    Porcelain &amp; Navy
+                  </div>
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ theme: 'dark' })}
-                className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-colors ${
+                className={`ft-btn ft-brutal-press p-3 rounded-xl border text-left flex items-center gap-3 ${
                   settings.theme === 'dark'
-                    ? 'border-[#3B82F6] bg-blue-50/40 dark:bg-blue-500/15'
-                    : 'border-[#E7EBF0] dark:border-slate-700'
+                    ? 'border-[#C9A24E] bg-[#C9A24E] text-[#0B1F3B]'
+                    : 'border-[#0B1F3B]/14 dark:border-white/12 bg-[#EDF1F7] dark:bg-[#16233B] text-[#111827] dark:text-[#F8FAFC]'
                 }`}
               >
-                <Moon className="w-4 h-4 text-[#3B82F6]" />
+                <Moon className={`w-4 h-4 ${settings.theme === 'dark' ? 'text-[#0B1F3B]' : 'text-[#0B1F3B] dark:text-[#D4AF5A]'}`} />
                 <div>
-                  <div className="text-sm font-semibold text-[#172033] dark:text-white">Dark</div>
-                  <div className="text-xs text-[#667085]">Deep fintech slate</div>
+                  <div className="text-sm font-bold">Dark</div>
+                  <div className={`text-xs ${settings.theme === 'dark' ? 'text-[#0B1F3B]/80' : 'text-[#6B7280] dark:text-[#94A3B8]'}`}>
+                    Midnight &amp; Gold
+                  </div>
                 </div>
               </button>
             </div>
           </section>
 
           {/* 4. Backup & Validated Import */}
-          <section className="space-y-3 pt-4 border-t border-[#E7EBF0] dark:border-slate-800">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#667085] dark:text-slate-400 flex items-center gap-2">
-              <Coins className="w-4 h-4 text-[#159A72]" />
-              <span>Data Protection, JSON Backup & Import Preview</span>
+          <section className="space-y-3 pt-4 border-t border-[#0B1F3B]/10 dark:border-white/10">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-2">
+              <Coins className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80]" />
+              <span>JSON Backup &amp; Import</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <button
                 type="button"
                 onClick={handleExportBackup}
-                className="p-3 rounded-xl border border-[#E7EBF0] dark:border-slate-700 hover:bg-[#F6F8FB] dark:hover:bg-slate-800 flex items-center gap-2.5 text-left"
+                className="ft-btn ft-brutal-press p-3 rounded-xl border border-[#0B1F3B]/14 dark:border-white/12 bg-[#EDF1F7] dark:bg-[#16233B] hover:bg-[#0B1F3B] hover:text-white flex items-center gap-2.5 text-left group"
               >
-                <Download className="w-4 h-4 text-[#159A72] shrink-0" />
+                <Download className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] group-hover:text-[#C9A24E] shrink-0" />
                 <div>
-                  <div className="text-xs font-semibold text-[#172033] dark:text-white">
+                  <div className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC] group-hover:text-white">
                     Export Full JSON
                   </div>
-                  <div className="text-[11px] text-[#667085]">All data + Vault files</div>
+                  <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] group-hover:text-white/75">Data + Vault</div>
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="p-3 rounded-xl border border-[#E7EBF0] dark:border-slate-700 hover:bg-[#F6F8FB] dark:hover:bg-slate-800 flex items-center gap-2.5 text-left"
+                className="ft-btn ft-brutal-press p-3 rounded-xl border border-[#0B1F3B]/14 dark:border-white/12 bg-[#EDF1F7] dark:bg-[#16233B] hover:bg-[#0B1F3B] hover:text-white flex items-center gap-2.5 text-left group"
               >
-                <Upload className="w-4 h-4 text-[#3B82F6] shrink-0" />
+                <Upload className="w-4 h-4 text-[#C9A24E] shrink-0" />
                 <div>
-                  <div className="text-xs font-semibold text-[#172033] dark:text-white">
-                    Import & Validate
+                  <div className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC] group-hover:text-white">
+                    Import &amp; Validate
                   </div>
-                  <div className="text-[11px] text-[#667085]">Preview before apply</div>
+                  <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] group-hover:text-white/75">Preview first</div>
                 </div>
               </button>
               <button
@@ -423,14 +452,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   if (res.success) showBanner(`Exported ${res.count} transactions to CSV.`);
                   else showBanner('No transactions to export.', true);
                 }}
-                className="p-3 rounded-xl border border-[#E7EBF0] dark:border-slate-700 hover:bg-[#F6F8FB] dark:hover:bg-slate-800 flex items-center gap-2.5 text-left"
+                className="ft-btn ft-brutal-press p-3 rounded-xl border border-[#0B1F3B]/14 dark:border-white/12 bg-[#EDF1F7] dark:bg-[#16233B] hover:bg-[#0B1F3B] hover:text-white flex items-center gap-2.5 text-left group"
               >
-                <FileSpreadsheet className="w-4 h-4 text-[#159A72] shrink-0" />
+                <FileSpreadsheet className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80] group-hover:text-[#C9A24E] shrink-0" />
                 <div>
-                  <div className="text-xs font-semibold text-[#172033] dark:text-white">
+                  <div className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC] group-hover:text-white">
                     Export CSV
                   </div>
-                  <div className="text-[11px] text-[#667085]">Transactions ledger</div>
+                  <div className="text-xs text-[#6B7280] dark:text-[#94A3B8] group-hover:text-white/75">Ledger rows</div>
                 </div>
               </button>
               <input
@@ -443,14 +472,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {importPreview && (
-              <div className="p-4 rounded-xl bg-[#F6F8FB] dark:bg-slate-800/70 border border-[#E7EBF0] dark:border-slate-700 space-y-3">
+              <div className="p-4 rounded-xl ft-well space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#172033] dark:text-white">
+                  <span className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC]">
                     Backup Validation Preview (v{importPreview.backupVersion})
                   </span>
                   <span
-                    className={`text-xs font-semibold ${
-                      importPreview.isCompatible ? 'text-[#159A72]' : 'text-[#DC5555]'
+                    className={`text-xs font-extrabold ${
+                      importPreview.isCompatible ? 'text-[#16A34A] dark:text-[#4ADE80]' : 'text-[#DC2626] dark:text-[#FB7185]'
                     }`}
                   >
                     {importPreview.isCompatible ? 'Valid & Compatible' : 'Validation Failed'}
@@ -458,7 +487,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {importPreview.errors.length > 0 && (
-                  <ul className="text-xs text-[#DC5555] space-y-1 list-disc list-inside">
+                  <ul className="text-xs text-[#DC2626] dark:text-[#FB7185] space-y-1 list-disc list-inside font-semibold">
                     {importPreview.errors.map((err, i) => (
                       <li key={i}>{err}</li>
                     ))}
@@ -468,28 +497,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {importPreview.integrityPreview && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                     <div>
-                      <span className="text-[#667085] block">Transactions</span>
-                      <span className="font-mono-numbers font-semibold text-[#172033] dark:text-white">
+                      <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Transactions</span>
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
                         {importPreview.integrityPreview.counts.transactions}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#667085] block">Loans / Debts</span>
-                      <span className="font-mono-numbers font-semibold text-[#172033] dark:text-white">
+                      <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Loans / Debts</span>
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
                         {importPreview.integrityPreview.counts.loans} /{' '}
                         {importPreview.integrityPreview.counts.debts}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#667085] block">Vault Docs</span>
-                      <span className="font-mono-numbers font-semibold text-[#172033] dark:text-white">
+                      <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Vault Docs</span>
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
                         {importPreview.integrityPreview.counts.vault} (
                         {formatFileSize(importPreview.integrityPreview.vaultBytesTotal)})
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#667085] block">Cash Balance</span>
-                      <span className="font-mono-numbers font-semibold text-[#172033] dark:text-white">
+                      <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Cash Balance</span>
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
                         {formatCurrency(
                           importPreview.integrityPreview.availableCash,
                           settings.currency,
@@ -498,16 +527,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#667085] block">Overlapping IDs</span>
-                      <span className="font-mono-numbers font-semibold text-[#172033] dark:text-white">
+                      <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Overlapping IDs</span>
+                      <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
                         {importPreview.duplicateIdsWithExisting.length}
                       </span>
                     </div>
+                    {importPreview.sanitizedData?.settings?.openingBalances && (
+                      <div>
+                        <span className="text-[#6B7280] dark:text-[#94A3B8] font-semibold block">Monthly Anchors</span>
+                        <span className="font-mono-numbers font-bold text-[#111827] dark:text-[#F8FAFC]">
+                          {Object.keys(importPreview.sanitizedData.settings.openingBalances).length} months
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {importPreview.sanitizedData?.settings?.isPinEnabled && (
+                  <div className="text-xs text-[#0B1F3B] dark:text-[#D4AF5A] font-bold">
+                    Note: This backup has 4-digit PIN lock enabled. Choosing Replace restores that PIN preference.
                   </div>
                 )}
 
                 {importPreview.warnings.length > 0 && (
-                  <div className="text-[11px] text-[#D99A32] space-y-0.5 max-h-20 overflow-y-auto">
+                  <div className="text-xs text-[#D97706] dark:text-[#FBBF24] space-y-0.5 max-h-20 overflow-y-auto">
                     {importPreview.warnings.slice(0, 5).map((w, i) => (
                       <div key={i}>• {w}</div>
                     ))}
@@ -516,22 +559,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {importPreview.isCompatible && (
                   <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="sm"
                       disabled={isApplyingImport}
                       onClick={() => handleApplyImport('merge')}
-                      className="ft-btn ft-btn-primary h-10 rounded-xl text-xs font-semibold"
                     >
                       Merge (Skip Duplicates)
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       disabled={isApplyingImport}
                       onClick={() => handleApplyImport('replace')}
-                      className="h-10 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs font-semibold text-[#172033] dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800"
                     >
                       Replace Current Data
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -540,58 +583,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {(canRollbackImport || hasMigrationSnap) && (
               <div className="flex flex-wrap gap-2">
                 {canRollbackImport && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmRollbackOpen(true)}
-                    className="h-9 px-3 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs font-medium text-[#172033] dark:text-slate-200 inline-flex items-center gap-1.5"
-                  >
+                  <Button variant="outline" size="sm" onClick={() => setConfirmRollbackOpen(true)}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Rollback Last Import</span>
-                  </button>
+                  </Button>
                 )}
                 {hasMigrationSnap && (
-                  <button
-                    type="button"
-                    onClick={handleRollbackMigration}
-                    className="h-9 px-3 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs font-medium text-[#172033] dark:text-slate-200 inline-flex items-center gap-1.5"
-                  >
+                  <Button variant="outline" size="sm" onClick={handleRollbackMigration}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Restore Pre-Migration Snapshot</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
           </section>
 
           {/* 5. PIN & Master Recovery */}
-          <section className="space-y-3 pt-4 border-t border-[#E7EBF0] dark:border-slate-800">
-            <div className="flex items-center justify-between">
+          <section className="space-y-3 pt-4 border-t border-[#0B1F3B]/10 dark:border-white/10">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#667085] dark:text-slate-400 flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[#172B4D] dark:text-blue-400" />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[#C9A24E]" />
                   <span>4-Digit PIN Lock</span>
                 </h3>
-                <p className="text-xs text-[#667085] dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-[#6B7280] dark:text-[#94A3B8] mt-0.5">
                   Require PIN when launching FinTrack
                 </p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={settings.isPinEnabled}
-                  onChange={(e) => onUpdateSettings({ isPinEnabled: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-300 rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#172B4D] dark:peer-checked:bg-[#3B82F6]" />
-              </label>
+              <TactileSwitch
+                checked={settings.isPinEnabled}
+                onChange={(checked) => onUpdateSettings({ isPinEnabled: checked })}
+              />
             </div>
 
             {settings.isPinEnabled && (
               <form onSubmit={handlePinChangeSubmit} className="space-y-2.5">
                 {pinMessage && (
                   <div
-                    className={`text-xs font-medium ${
-                      pinMessage.isError ? 'text-[#DC5555]' : 'text-[#159A72]'
+                    className={`text-xs font-bold ${
+                      pinMessage.isError ? 'text-[#DC2626] dark:text-[#FB7185]' : 'text-[#16A34A] dark:text-[#4ADE80]'
                     }`}
                   >
                     {pinMessage.text}
@@ -605,7 +635,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={newPin}
                     onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
                     placeholder="New PIN"
-                    className="h-10 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-center text-[#172033] dark:text-white"
+                    className="ft-input h-10 px-3 rounded-xl text-sm font-mono-numbers text-center"
                   />
                   <input
                     type="password"
@@ -614,28 +644,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
                     placeholder="Confirm PIN"
-                    className="h-10 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-center text-[#172033] dark:text-white"
+                    className="ft-input h-10 px-3 rounded-xl text-sm font-mono-numbers text-center"
                   />
-                  <button
+                  <Button
                     type="submit"
+                    variant="primary"
+                    size="sm"
                     disabled={newPin.length !== 4 || confirmPin.length !== 4}
-                    className="ft-btn ft-btn-primary h-10 rounded-xl text-xs font-semibold disabled:opacity-50"
+                    className="h-10"
                   >
                     Save PIN
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
 
             <form onSubmit={handleMasterPasswordSubmit} className="space-y-2.5 pt-2">
-              <div className="text-xs font-medium text-[#667085] dark:text-slate-400 flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-[#159A72]" />
+              <div className="text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#4ADE80]" />
                 <span>Master Recovery Password (for Forgotten PIN)</span>
               </div>
               {masterMessage && (
                 <div
-                  className={`text-xs font-medium ${
-                    masterMessage.isError ? 'text-[#DC5555]' : 'text-[#159A72]'
+                  className={`text-xs font-bold ${
+                    masterMessage.isError ? 'text-[#DC2626] dark:text-[#FB7185]' : 'text-[#16A34A] dark:text-[#4ADE80]'
                   }`}
                 >
                   {masterMessage.text}
@@ -647,53 +679,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={newMasterPassword}
                   onChange={(e) => setNewMasterPassword(e.target.value)}
                   placeholder="New password"
-                  className="h-10 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs text-[#172033] dark:text-white"
+                  className="ft-input h-10 px-3 rounded-xl text-xs"
                 />
                 <input
                   type="password"
                   value={confirmMasterPassword}
                   onChange={(e) => setConfirmMasterPassword(e.target.value)}
                   placeholder="Confirm"
-                  className="h-10 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs text-[#172033] dark:text-white"
+                  className="ft-input h-10 px-3 rounded-xl text-xs"
                 />
-                <button
+                <Button
                   type="submit"
+                  variant="outline"
+                  size="sm"
                   disabled={!newMasterPassword || !confirmMasterPassword}
-                  className="h-10 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs font-semibold text-[#172033] dark:text-slate-200 disabled:opacity-50 flex items-center justify-center gap-1"
+                  className="h-10"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>Save</span>
-                </button>
+                </Button>
               </div>
             </form>
           </section>
 
           {/* 6. PWA & Danger Zone */}
-          <section className="space-y-3 pt-4 border-t border-[#E7EBF0] dark:border-slate-800">
+          <section className="space-y-3 pt-4 border-t border-[#0B1F3B]/10 dark:border-white/10">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#667085] dark:text-slate-400 flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4 text-[#3B82F6]" />
+              <span className="text-[#4B5563] dark:text-[#CBD5E1] font-medium flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-[#C9A24E]" />
                 <span>PWA Status: {isInstalled ? 'Installed' : 'Browser'}</span>
               </span>
               {isInstallable && (
                 <button
                   type="button"
                   onClick={install}
-                  className="text-xs font-semibold text-[#3B82F6] hover:underline"
+                  className="text-xs font-bold text-[#0B1F3B] dark:text-[#D4AF5A] hover:underline cursor-pointer"
                 >
                   Install App
                 </button>
               )}
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="destructive"
+              size="md"
               onClick={() => setConfirmWipeOpen(true)}
-              className="w-full h-11 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 text-xs sm:text-sm font-semibold text-[#DC5555] flex items-center justify-center gap-2"
+              className="w-full"
             >
               <Trash2 className="w-4 h-4" />
               <span>Clear All Stored Records</span>
-            </button>
+            </Button>
           </section>
         </div>
       </ModalSheet>

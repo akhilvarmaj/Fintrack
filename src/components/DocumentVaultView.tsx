@@ -17,7 +17,8 @@ import {
 import { VaultDocument, VaultCategory } from '../types/finance';
 import { formatFileSize } from '../utils/formatters';
 import { formatFriendlyDate } from '../utils/dates';
-import { ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { Button, ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { RadialDial, SegmentedTabs } from './ui/InteractiveControls';
 
 interface DocumentVaultViewProps {
   documents: VaultDocument[];
@@ -36,7 +37,6 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
   const [previewDoc, setPreviewDoc] = useState<VaultDocument | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<VaultDocument | null>(null);
 
-  // Form State
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<VaultCategory>('identity');
   const [tagsInput, setTagsInput] = useState('');
@@ -148,17 +148,19 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
     [documents]
   );
 
+  const storageMb = Math.round((totalBytes / (1024 * 1024)) * 10) / 10;
+
   const getFileIcon = (fileType: string) => {
     if (fileType.startsWith('image/')) {
-      return <ImageIcon className="w-5 h-5 text-[#159A72]" />;
+      return <ImageIcon className="w-5 h-5 text-[#16A34A] dark:text-[#4ADE80]" />;
     }
     if (fileType.includes('pdf')) {
-      return <FileText className="w-5 h-5 text-[#DC5555]" />;
+      return <FileText className="w-5 h-5 text-[#DC2626] dark:text-[#FB7185]" />;
     }
     if (fileType.includes('sheet') || fileType.includes('excel') || fileType.includes('csv')) {
-      return <FileSpreadsheet className="w-5 h-5 text-[#159A72]" />;
+      return <FileSpreadsheet className="w-5 h-5 text-[#16A34A] dark:text-[#4ADE80]" />;
     }
-    return <FileCheck className="w-5 h-5 text-[#3B82F6]" />;
+    return <FileCheck className="w-5 h-5 text-[#0B1F3B] dark:text-[#D4AF5A]" />;
   };
 
   const handleDownload = (doc: VaultDocument) => {
@@ -172,52 +174,64 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
+    <div className="space-y-6">
       {/* Header */}
-      <SurfaceCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="text-xs font-medium text-[#667085] dark:text-slate-400 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[#159A72]" />
-            <span>IndexedDB Offline Document Vault</span>
+      <SurfaceCard className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div className="flex items-center gap-5">
+          <RadialDial
+            value={Math.min(50, storageMb)}
+            min={0}
+            max={50}
+            size={104}
+            strokeWidth={9}
+            label="Vault Size"
+            displayValue={formatFileSize(totalBytes)}
+            accentColor="#C9A24E"
+          />
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8] flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#16A34A] dark:text-[#4ADE80]" />
+              <span>IndexedDB Offline Document Vault</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[#111827] dark:text-[#F8FAFC] mt-0.5">
+              {documents.length} {documents.length === 1 ? 'document' : 'documents'}
+            </h2>
+            <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1] mt-1">
+              Stored locally in IndexedDB and included in JSON backups
+            </p>
           </div>
-          <h2 className="text-xl font-semibold text-[#172033] dark:text-white mt-0.5">
-            {documents.length} {documents.length === 1 ? 'document' : 'documents'} ·{' '}
-            {formatFileSize(totalBytes)}
-          </h2>
-          <p className="text-xs text-[#667085] dark:text-slate-400 mt-1">
-            Stored locally in IndexedDB and included inside complete JSON backups
-          </p>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="gold"
+          size="md"
           onClick={() => {
             resetForm();
             setIsUploadModalOpen(true);
           }}
-          className="ft-btn ft-btn-primary h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
+          className="self-start sm:self-auto"
         >
-          <Upload className="w-4 h-4" />
+          <Upload className="w-4 h-4 stroke-[2.25]" />
           <span>Upload Document</span>
-        </button>
+        </Button>
       </SurfaceCard>
 
       {/* Search + Category Filter */}
       <div className="space-y-3">
         <div className="relative flex items-center">
-          <Search className="absolute left-3.5 w-4 h-4 text-[#667085]" />
+          <Search className="absolute left-3.5 w-4 h-4 text-[#6B7280] dark:text-[#94A3B8] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by title, filename, policy number, or tag..."
-            className="w-full h-11 pl-10 pr-9 bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+            className="ft-input w-full h-11 pl-10 pr-9 rounded-xl text-sm"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 text-[#667085] hover:text-[#172033]"
+              className="absolute right-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
               aria-label="Clear search"
             >
               <X className="w-4 h-4" />
@@ -225,29 +239,21 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {[
-            { key: 'all', label: 'All Docs' },
-            { key: 'identity', label: 'Identity' },
-            { key: 'vehicle', label: 'Vehicle' },
-            { key: 'insurance', label: 'Insurance' },
-            { key: 'property', label: 'Property' },
-            { key: 'financial', label: 'Tax & Bank' },
-            { key: 'other', label: 'Other' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setSelectedCategory(tab.key as any)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
-                selectedCategory === tab.key
-                  ? 'bg-[#172B4D] text-white border-[#172B4D] dark:bg-[#3B82F6] dark:border-[#3B82F6]'
-                  : 'bg-white dark:bg-[#111827] text-[#667085] dark:text-slate-400 border-[#E7EBF0] dark:border-slate-800'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="overflow-x-auto no-scrollbar">
+          <SegmentedTabs
+            size="sm"
+            value={selectedCategory}
+            onChange={setSelectedCategory}
+            options={[
+              { value: 'all', label: 'All Docs', badge: documents.length },
+              { value: 'identity', label: 'Identity' },
+              { value: 'vehicle', label: 'Vehicle' },
+              { value: 'insurance', label: 'Insurance' },
+              { value: 'property', label: 'Property' },
+              { value: 'financial', label: 'Tax & Bank' },
+              { value: 'other', label: 'Other' },
+            ]}
+          />
         </div>
       </div>
 
@@ -257,7 +263,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
           <EmptyState
             icon={<FileCheck className="w-6 h-6" />}
             title={searchQuery ? 'No matching documents' : 'Your Document Vault is empty'}
-            description="Store PDFs, ID cards, insurance policies, and spreadsheets locally for instant offline access."
+            description="Store PDFs, IDs, insurance policies, and sheets locally for offline access."
             actionLabel={searchQuery ? undefined : 'Upload First Document'}
             onAction={
               searchQuery
@@ -272,37 +278,41 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
           filteredDocs.map((doc) => (
             <SurfaceCard key={doc.id} className="p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#F6F8FB] dark:bg-slate-800 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl ft-well flex items-center justify-center shrink-0">
                   {getFileIcon(doc.fileType)}
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-sm font-semibold text-[#172033] dark:text-white truncate">
+                  <h4 className="text-sm font-display font-bold text-[#111827] dark:text-[#F8FAFC] truncate">
                     {doc.title}
                   </h4>
-                  <div className="text-xs text-[#667085] dark:text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
-                    <span>{formatFileSize(doc.fileSize)}</span>
+                  <div className="text-xs text-[#4B5563] dark:text-[#CBD5E1] flex flex-wrap items-center gap-2 mt-0.5">
+                    <span className="capitalize font-medium">{doc.category}</span>
+                    <span>·</span>
+                    <span className="font-mono-numbers">{formatFileSize(doc.fileSize)}</span>
                     <span>·</span>
                     <span>{formatFriendlyDate(doc.createdAt)}</span>
                     {doc.expiryDate && (
                       <>
                         <span>·</span>
-                        <span className="text-[#D99A32] font-medium">
+                        <span className="text-[#D97706] dark:text-[#FBBF24] font-bold">
                           Expires {doc.expiryDate}
                         </span>
                       </>
                     )}
                     {!doc.fileData && (
-                      <span className="text-[#DC5555] font-medium">Missing file payload</span>
+                      <span className="text-[#DC2626] dark:text-[#FB7185] font-bold">
+                        Missing file payload
+                      </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setPreviewDoc(doc)}
-                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] dark:text-slate-300 hover:text-[#172033] dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 text-[#111827] dark:text-[#F8FAFC] hover:bg-[#0B1F3B] hover:text-white flex items-center justify-center"
                   aria-label="Preview document"
                 >
                   <Eye className="w-4 h-4" />
@@ -310,7 +320,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDownload(doc)}
-                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] dark:text-slate-300 hover:text-[#3B82F6] hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 text-[#111827] dark:text-[#F8FAFC] hover:bg-[#0B1F3B] hover:text-white flex items-center justify-center"
                   aria-label="Download document"
                 >
                   <Download className="w-4 h-4" />
@@ -318,7 +328,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteDoc(doc)}
-                  className="min-w-[38px] min-h-[38px] rounded-xl text-[#667085] hover:text-[#DC5555] hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                  className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 text-[#DC2626] dark:text-[#FB7185] hover:bg-[#FEE2E2] dark:hover:bg-[#DC2626]/20 flex items-center justify-center"
                   aria-label="Delete document"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -337,7 +347,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
       >
         <form onSubmit={handleFormSubmit} className="space-y-4">
           {formError && (
-            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-xs text-[#DC5555] flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-[#FEE2E2] dark:bg-[#DC2626]/15 border border-[#DC2626] text-xs font-semibold text-[#DC2626] dark:text-[#FB7185] flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{formError}</span>
             </div>
@@ -345,24 +355,24 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-[#E7EBF0] dark:border-slate-700 hover:border-[#3B82F6] rounded-2xl p-6 text-center cursor-pointer transition-colors bg-[#F6F8FB] dark:bg-slate-800/40"
+            className="ft-well border-2 border-dashed border-[#0B1F3B]/25 dark:border-white/20 hover:border-[#C9A24E] rounded-2xl p-6 text-center cursor-pointer transition-colors"
           >
-            <Upload className="w-7 h-7 text-[#172B4D] dark:text-blue-400 mx-auto mb-2" />
+            <Upload className="w-7 h-7 text-[#C9A24E] mx-auto mb-2" />
             {selectedFile ? (
               <div>
-                <span className="text-sm font-semibold text-[#172033] dark:text-white block">
+                <span className="text-sm font-bold text-[#111827] dark:text-[#F8FAFC] block">
                   {selectedFile.name}
                 </span>
-                <span className="text-xs text-[#667085] mt-1 block">
+                <span className="text-xs text-[#4B5563] dark:text-[#CBD5E1] mt-1 block">
                   {formatFileSize(selectedFile.size)} · Tap to replace
                 </span>
               </div>
             ) : (
               <div>
-                <span className="text-sm font-semibold text-[#172033] dark:text-white block">
+                <span className="text-sm font-bold text-[#111827] dark:text-[#F8FAFC] block">
                   Choose photo, PDF, Word, or spreadsheet
                 </span>
-                <span className="text-xs text-[#667085] mt-1 block">Max 15 MB per file</span>
+                <span className="text-xs text-[#4B5563] dark:text-[#CBD5E1] mt-1 block">Max 15 MB per file</span>
               </div>
             )}
             <input
@@ -375,7 +385,7 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Document Title
             </label>
             <input
@@ -383,44 +393,44 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Health Insurance Policy, PAN Card"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+              className="ft-input w-full h-10 px-3.5 rounded-xl text-sm"
               required
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Category
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as VaultCategory)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm"
               >
                 <option value="identity">Identity / ID</option>
-                <option value="vehicle">Vehicle & RC</option>
+                <option value="vehicle">Vehicle &amp; RC</option>
                 <option value="insurance">Insurance</option>
-                <option value="financial">Tax & Bank</option>
+                <option value="financial">Tax &amp; Bank</option>
                 <option value="property">Property / Lease</option>
                 <option value="other">Other</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Expiry Date (Optional)
               </label>
               <input
                 type="date"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Tags (comma separated)
             </label>
             <input
@@ -428,12 +438,12 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="e.g. Policy, Tax, Emergency"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+              className="ft-input w-full h-10 px-3.5 rounded-xl text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Notes
             </label>
             <textarea
@@ -441,18 +451,14 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               rows={2}
               placeholder="Policy number or renewal details..."
-              className="w-full p-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none resize-none"
+              className="ft-input w-full p-3 rounded-xl text-sm resize-none"
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="ft-btn ft-btn-primary w-full h-12 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
-          >
+          <Button type="submit" variant="gold" size="lg" isLoading={isSaving} className="w-full font-bold">
             <CheckCircle2 className="w-4 h-4" />
             <span>{isSaving ? 'Saving to Vault...' : 'Save Document'}</span>
-          </button>
+          </Button>
         </form>
       </ModalSheet>
 
@@ -470,25 +476,25 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-center min-h-[240px]">
               {!previewDoc.fileData ? (
-                <p className="text-sm text-[#DC5555]">
+                <p className="text-sm font-semibold text-[#DC2626] dark:text-[#FB7185]">
                   This document metadata has no attached binary payload.
                 </p>
               ) : previewDoc.fileType.startsWith('image/') ? (
                 <img
                   src={previewDoc.fileData}
                   alt={previewDoc.title}
-                  className="max-h-[58vh] max-w-full rounded-xl object-contain border border-[#E7EBF0] dark:border-slate-800"
+                  className="max-h-[58vh] max-w-full rounded-xl object-contain border border-[#0B1F3B]/15 dark:border-white/15"
                 />
               ) : previewDoc.fileType.includes('pdf') ? (
                 <iframe
                   src={previewDoc.fileData}
                   title={previewDoc.title}
-                  className="w-full h-[58vh] rounded-xl border border-[#E7EBF0] dark:border-slate-800"
+                  className="w-full h-[58vh] rounded-xl border border-[#0B1F3B]/15 dark:border-white/15"
                 />
               ) : (
                 <div className="text-center p-6 space-y-3">
-                  <FileSpreadsheet className="w-10 h-10 text-[#3B82F6] mx-auto" />
-                  <p className="text-sm text-[#667085] dark:text-slate-400">
+                  <FileSpreadsheet className="w-10 h-10 text-[#C9A24E] mx-auto" />
+                  <p className="text-sm text-[#4B5563] dark:text-[#CBD5E1]">
                     Download this file to view it in its native spreadsheet or office app.
                   </p>
                 </div>
@@ -496,19 +502,15 @@ export const DocumentVaultView: React.FC<DocumentVaultViewProps> = ({
             </div>
 
             {previewDoc.notes && (
-              <p className="text-xs text-[#667085] dark:text-slate-400">
+              <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1]">
                 Notes: {previewDoc.notes}
               </p>
             )}
 
-            <button
-              type="button"
-              onClick={() => handleDownload(previewDoc)}
-              className="ft-btn ft-btn-primary w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
-            >
+            <Button variant="primary" size="lg" onClick={() => handleDownload(previewDoc)} className="w-full">
               <Download className="w-4 h-4" />
               <span>Download {previewDoc.fileName}</span>
-            </button>
+            </Button>
           </div>
         )}
       </ModalSheet>

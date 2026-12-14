@@ -17,7 +17,8 @@ import {
 import { FinancialNote, NoteStatus, NotePriority, CurrencyCode } from '../types/finance';
 import { formatCurrency } from '../utils/formatters';
 import { formatFriendlyDate } from '../utils/dates';
-import { ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { Button, ConfirmDialog, EmptyState, ModalSheet, SurfaceCard } from './ui/Primitives';
+import { RadialDial, SegmentedTabs } from './ui/InteractiveControls';
 
 interface NotesTrackerViewProps {
   notes: FinancialNote[];
@@ -44,7 +45,6 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
   const [editingNote, setEditingNote] = useState<FinancialNote | null>(null);
   const [confirmDeleteNote, setConfirmDeleteNote] = useState<FinancialNote | null>(null);
 
-  // Form
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [status, setStatus] = useState<NoteStatus>('todo');
@@ -159,6 +159,7 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
       return (
         n.title.toLowerCase().includes(q) ||
         n.content.toLowerCase().includes(q) ||
+        (n.category && n.category.toLowerCase().includes(q)) ||
         (n.tags || []).some((t) => t.toLowerCase().includes(q))
       );
     });
@@ -168,55 +169,60 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
   const progressPercent = notes.length > 0 ? Math.round((settledCount / notes.length) * 100) : 0;
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
+    <div className="space-y-6">
       {/* Header Progress Card */}
-      <SurfaceCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-[#667085] dark:text-slate-400">
-            Financial Notes & Follow-ups
-          </div>
-          <h2 className="text-xl font-semibold text-[#172033] dark:text-white">
-            {settledCount} of {notes.length} settled
-          </h2>
-          <div className="flex items-center gap-3">
-            <div className="w-40 h-2 rounded-full bg-[#F1F5F9] dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full bg-[#159A72] transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
+      <SurfaceCard className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div className="flex items-center gap-5">
+          <RadialDial
+            value={progressPercent}
+            min={0}
+            max={100}
+            size={104}
+            strokeWidth={9}
+            label="Settled"
+            displayValue={`${progressPercent}%`}
+            accentColor="#C9A24E"
+          />
+          <div className="space-y-1">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8]">
+              Financial Notes &amp; Follow-ups
             </div>
-            <span className="text-xs font-mono-numbers font-semibold text-[#159A72]">
-              {progressPercent}%
-            </span>
+            <h2 className="text-xl sm:text-2xl font-display font-bold tracking-tight text-[#111827] dark:text-[#F8FAFC]">
+              {settledCount} of {notes.length} settled
+            </h2>
+            <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1]">
+              Tap any status icon to cycle To Do, Active, or Settled
+            </p>
           </div>
         </div>
 
-        <button
-          type="button"
+        <Button
+          variant="gold"
+          size="md"
           onClick={openNewNoteModal}
-          className="ft-btn ft-btn-primary h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
+          className="self-start sm:self-auto"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 stroke-[2.25]" />
           <span>New Note</span>
-        </button>
+        </Button>
       </SurfaceCard>
 
       {/* Search + Status Filter */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1 flex items-center">
-          <Search className="absolute left-3.5 w-4 h-4 text-[#667085]" />
+          <Search className="absolute left-3.5 w-4 h-4 text-[#6B7280] dark:text-[#94A3B8] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search notes, borrower reminders, tags..."
-            className="w-full h-11 pl-10 pr-9 bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+            className="ft-input w-full h-11 pl-10 pr-9 rounded-xl text-sm"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-3 text-[#667085] hover:text-[#172033]"
+              className="absolute right-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-[#6B7280] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
               aria-label="Clear search"
             >
               <X className="w-4 h-4" />
@@ -224,26 +230,17 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-[#F1F5F9] dark:bg-slate-800 rounded-xl border border-[#E7EBF0] dark:border-slate-700">
-          {[
-            { key: 'all', label: 'All' },
-            { key: 'todo', label: 'To Do' },
-            { key: 'in_progress', label: 'Active' },
-            { key: 'settled', label: 'Settled' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilter(tab.key as any)}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                filter === tab.key
-                  ? 'bg-white dark:bg-slate-700 text-[#172033] dark:text-white shadow-xs'
-                  : 'text-[#667085] dark:text-slate-400'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="overflow-x-auto no-scrollbar">
+          <SegmentedTabs
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'all', label: 'All', badge: notes.length },
+              { value: 'todo', label: 'To Do' },
+              { value: 'in_progress', label: 'Active' },
+              { value: 'settled', label: 'Settled' },
+            ]}
+          />
         </div>
       </div>
 
@@ -253,7 +250,7 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
           <EmptyState
             icon={<StickyNote className="w-6 h-6" />}
             title={searchQuery ? 'No matching notes' : 'No financial notes yet'}
-            description="Track follow-ups for loan interest promises, tax deadlines, or pending cash settlements."
+            description="Track follow-ups for loan interest, tax deadlines, or cash settlements."
             actionLabel={searchQuery ? undefined : 'Create First Note'}
             onAction={searchQuery ? undefined : openNewNoteModal}
           />
@@ -272,12 +269,12 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleAdvanceStatus(note)}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 transition-colors border ${
+                      className={`ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl flex items-center justify-center shrink-0 mt-0.5 border ${
                         isSettled
-                          ? 'bg-[#159A72] text-white border-[#159A72]'
+                          ? 'bg-[#16A34A] border-[#16A34A] text-white'
                           : isInProgress
-                          ? 'bg-blue-50 dark:bg-blue-500/15 text-[#3B82F6] border-[#3B82F6]/40'
-                          : 'bg-[#F6F8FB] dark:bg-slate-800 text-[#667085] border-[#E7EBF0] dark:border-slate-700'
+                          ? 'bg-[#C9A24E] border-[#C9A24E] text-[#0B1F3B]'
+                          : 'bg-[#EDF1F7] dark:bg-[#16233B] border-[#0B1F3B]/14 dark:border-white/12 text-[#4B5563] dark:text-[#CBD5E1]'
                       }`}
                       title="Advance status"
                       aria-label="Advance note status"
@@ -291,16 +288,16 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
 
                     <div className="min-w-0">
                       <h4
-                        className={`text-sm sm:text-base font-semibold ${
+                        className={`text-sm sm:text-base font-display font-bold ${
                           isSettled
-                            ? 'text-[#667085] line-through'
-                            : 'text-[#172033] dark:text-white'
+                            ? 'text-[#6B7280] dark:text-[#94A3B8] line-through'
+                            : 'text-[#111827] dark:text-[#F8FAFC]'
                         }`}
                       >
                         {note.title}
                       </h4>
                       {note.content && (
-                        <p className="text-xs sm:text-sm text-[#667085] dark:text-slate-300 mt-1 leading-relaxed whitespace-pre-wrap">
+                        <p className="text-xs sm:text-sm text-[#4B5563] dark:text-[#CBD5E1] mt-1 leading-relaxed whitespace-pre-wrap">
                           {note.content}
                         </p>
                       )}
@@ -308,51 +305,65 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                   </div>
 
                   {note.relatedAmount !== undefined && (
-                    <span className="text-sm font-mono-numbers font-semibold text-[#172033] dark:text-white shrink-0">
+                    <span className="text-sm font-mono-numbers font-extrabold text-[#111827] dark:text-[#F8FAFC] shrink-0">
                       {fmt(note.relatedAmount)}
                     </span>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E7EBF0] dark:border-slate-800 text-xs">
-                  <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#0B1F3B]/10 dark:border-white/10 text-xs">
+                  <div className="flex items-center gap-2.5 flex-wrap">
                     <span
-                      className={`font-semibold ${
+                      className={`font-bold ${
                         isSettled
-                          ? 'text-[#159A72]'
+                          ? 'text-[#16A34A] dark:text-[#4ADE80]'
                           : isInProgress
-                          ? 'text-[#3B82F6]'
-                          : 'text-[#667085] dark:text-slate-400'
+                          ? 'text-[#0B1F3B] dark:text-[#D4AF5A]'
+                          : 'text-[#6B7280] dark:text-[#94A3B8]'
                       }`}
                     >
                       {isSettled ? 'Settled' : isInProgress ? 'In Progress' : 'To Do'}
                     </span>
 
+                    {note.category && (
+                      <>
+                        <span aria-hidden="true" className="text-[#6B7280]">·</span>
+                        <span className="text-[#4B5563] dark:text-[#CBD5E1] capitalize">
+                          {note.category}
+                        </span>
+                      </>
+                    )}
+
                     {note.priority === 'high' && (
-                      <span className="text-[#DC5555] font-medium">High priority</span>
+                      <>
+                        <span aria-hidden="true" className="text-[#6B7280]">·</span>
+                        <span className="text-[#DC2626] dark:text-[#FB7185] font-bold">
+                          High priority
+                        </span>
+                      </>
                     )}
 
                     {note.dueDate && (
-                      <span className="text-[#667085] dark:text-slate-400 inline-flex items-center gap-1">
+                      <span className="text-[#4B5563] dark:text-[#CBD5E1] inline-flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" />
                         <span>Due {formatFriendlyDate(note.dueDate)}</span>
                       </span>
                     )}
 
                     {note.tags?.map((t) => (
-                      <span key={t} className="text-[#667085] dark:text-slate-400">
+                      <span key={t} className="font-semibold text-[#0B1F3B] dark:text-[#D4AF5A]">
                         #{t}
                       </span>
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() =>
                         setActiveCommentNoteId(activeCommentNoteId === note.id ? null : note.id)
                       }
-                      className="px-2.5 py-1.5 text-xs text-[#667085] dark:text-slate-300 hover:text-[#172033] dark:hover:text-white rounded-lg hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center gap-1 font-medium"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
                       <span>{note.comments?.length || 0}</span>
@@ -361,11 +372,11 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                       ) : (
                         <ChevronDown className="w-3 h-3" />
                       )}
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       onClick={() => openEditModal(note)}
-                      className="min-w-[36px] min-h-[36px] text-[#667085] hover:text-[#3B82F6] rounded-lg hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                      className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] text-[#111827] dark:text-[#F8FAFC] bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 hover:bg-[#0B1F3B] hover:text-white rounded-xl flex items-center justify-center"
                       aria-label="Edit note"
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -373,7 +384,7 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteNote(note)}
-                      className="min-w-[36px] min-h-[36px] text-[#667085] hover:text-[#DC5555] rounded-lg hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center"
+                      className="ft-btn ft-brutal-press min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] text-[#DC2626] dark:text-[#FB7185] bg-[#EDF1F7] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 hover:bg-[#FEE2E2] dark:hover:bg-[#DC2626]/20 rounded-xl flex items-center justify-center"
                       aria-label="Delete note"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -382,9 +393,9 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                 </div>
 
                 {activeCommentNoteId === note.id && (
-                  <div className="pt-3 border-t border-[#E7EBF0] dark:border-slate-800 space-y-2.5">
-                    <div className="text-xs font-semibold text-[#172033] dark:text-slate-200">
-                      Activity & Follow-up Log ({note.comments?.length || 0})
+                  <div className="pt-3 border-t border-[#0B1F3B]/10 dark:border-white/10 space-y-2.5">
+                    <div className="text-xs font-bold text-[#111827] dark:text-[#F8FAFC]">
+                      Activity &amp; Follow-up Log ({note.comments?.length || 0})
                     </div>
 
                     {note.comments && note.comments.length > 0 ? (
@@ -392,19 +403,19 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                         {note.comments.map((comm) => (
                           <div
                             key={comm.id}
-                            className="p-2.5 rounded-xl bg-[#F6F8FB] dark:bg-slate-800/60 border border-[#E7EBF0] dark:border-slate-700/60 text-xs"
+                            className="p-2.5 rounded-xl ft-well text-xs"
                           >
-                            <p className="text-[#172033] dark:text-slate-200 leading-relaxed">
+                            <p className="text-[#111827] dark:text-[#F8FAFC] leading-relaxed">
                               {comm.text}
                             </p>
-                            <span className="text-[11px] text-[#667085] dark:text-slate-400 mt-1 block">
+                            <span className="text-xs text-[#6B7280] dark:text-[#94A3B8] mt-1 block">
                               {formatFriendlyDate(comm.createdAt)}
                             </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-xs text-[#667085] dark:text-slate-400">
+                      <p className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
                         No updates logged yet.
                       </p>
                     )}
@@ -421,16 +432,16 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                           }
                         }}
                         placeholder="Add follow-up update..."
-                        className="flex-1 h-10 px-3 bg-white dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-xs text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+                        className="ft-input flex-1 h-9 px-3 rounded-xl text-xs"
                       />
-                      <button
-                        type="button"
+                      <Button
+                        variant="primary"
+                        size="sm"
                         onClick={() => handleAddComment(note.id)}
-                        className="ft-btn ft-btn-primary h-10 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>Post</span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -448,7 +459,7 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Title
             </label>
             <input
@@ -456,13 +467,13 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Follow up on Vikram's interest payment"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+              className="ft-input w-full h-10 px-3.5 rounded-xl text-sm"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Details
             </label>
             <textarea
@@ -470,55 +481,58 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
               onChange={(e) => setContent(e.target.value)}
               rows={3}
               placeholder="Context, reference numbers, next steps..."
-              className="w-full p-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6] resize-none"
+              className="ft-input w-full p-3 rounded-xl text-sm resize-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
+              Status
+            </span>
+            <SegmentedTabs
+              fullWidth
+              size="sm"
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: 'todo', label: 'To Do' },
+                { value: 'in_progress', label: 'In Progress' },
+                { value: 'settled', label: 'Settled' },
+              ]}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1]">
+              Priority
+            </span>
+            <SegmentedTabs
+              fullWidth
+              size="sm"
+              value={priority}
+              onChange={setPriority}
+              options={[
+                { value: 'low', label: 'Low' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'high', label: 'High' },
+              ]}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as NoteStatus)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
-              >
-                <option value="todo">To Do</option>
-                <option value="in_progress">In Progress</option>
-                <option value="settled">Settled</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
-                Priority
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as NotePriority)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
-              >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Due Date
               </label>
               <input
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+              <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
                 Related Amount
               </label>
               <input
@@ -527,13 +541,13 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
                 value={relatedAmount}
                 onChange={(e) => setRelatedAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full h-11 px-3 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm font-mono-numbers text-[#172033] dark:text-white focus:outline-none"
+                className="ft-input w-full h-10 px-3 rounded-xl text-sm font-mono-numbers"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667085] dark:text-slate-400 mb-1.5">
+            <label className="block text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] mb-1.5">
               Tags (comma separated)
             </label>
             <input
@@ -541,17 +555,14 @@ export const NotesTrackerView: React.FC<NotesTrackerViewProps> = ({
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="Lending, Bills, Tax"
-              className="w-full h-11 px-3.5 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none"
+              className="ft-input w-full h-10 px-3.5 rounded-xl text-sm"
             />
           </div>
 
-          <button
-            type="submit"
-            className="ft-btn ft-btn-primary w-full h-12 rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
-          >
+          <Button type="submit" variant="gold" size="lg" className="w-full font-bold">
             <CheckCircle2 className="w-4 h-4" />
             <span>{editingNote ? 'Update Note' : 'Save Note'}</span>
-          </button>
+          </Button>
         </form>
       </ModalSheet>
 

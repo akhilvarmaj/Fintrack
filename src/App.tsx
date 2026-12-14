@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Transaction,
   TransactionCategory,
+  TransactionType,
   RecurringItem,
   LoanRecord,
   DebtRecord,
@@ -22,15 +24,18 @@ import {
   loadCompleteDataAsync,
   saveVaultDocumentSafe,
   removeVaultDocumentSafe,
+  exportFullBackup,
   DEFAULT_SETTINGS,
   KEYS,
   FinFlowDataBundle,
 } from './utils/storage';
+import { formatCurrency } from './utils/formatters';
 import { getTodayIST } from './utils/dates';
 import { getRecurringOccurrenceStatus } from './utils/financeEngine';
 import { TopBar } from './components/TopBar';
 import { SidebarNav } from './components/SidebarNav';
 import { BottomNavBar, AppTab } from './components/BottomNavBar';
+import { AppFooter } from './components/AppFooter';
 import { MoreHubView } from './components/MoreHubView';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
@@ -45,30 +50,55 @@ import { DocumentVaultView } from './components/DocumentVaultView';
 import { QuickAddModal } from './components/QuickAddModal';
 import { SettingsModal } from './components/SettingsModal';
 import { PINLockScreen } from './components/PINLockScreen';
-import { WifiOff } from 'lucide-react';
+import { IssueCentreView } from './components/IssueCentreView';
+import { ReportIssueModal } from './components/ReportIssueModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { WelcomeShowcaseModal } from './components/WelcomeShowcaseModal';
+import {
+  DiagnosticIssue,
+  DiagnosticLogEntry,
+} from './types/diagnostics';
+import {
+  addIssueComment,
+  clearDiagnosticLogs,
+  deleteIssue,
+  editIssueDetails,
+  installGlobalDiagnosticListeners,
+  isIssueOpen,
+  linkRelatedIssues,
+  loadDiagnosticLogs,
+  loadIssues,
+  recordAutomaticIssue,
+  runAutomatedDiagnosticsScan,
+  subscribeDiagnostics,
+  unlinkRelatedIssues,
+  updateIssueStatus,
+} from './utils/diagnosticsService';
+import { CheckCircle2, Plus, WifiOff } from 'lucide-react';
 
 const TAB_TITLES: Record<AppTab, string> = {
-  overview: 'Overview',
+  overview: 'Home',
   transactions: 'Transactions',
-  lending: 'Lending & Interest',
+  lending: 'Loans & Lending',
   business: 'Business & Dividends',
-  more: 'Workspace',
-  bills: 'Salary & Bills',
+  more: 'More',
+  bills: 'Recurring',
   debts: 'Borrowed Money',
-  reports: 'Reports & Analytics',
-  calendar: 'Financial Calendar',
+  reports: 'Analytics',
+  calendar: 'Calendar',
   notes: 'Financial Notes',
   vault: 'Document Vault',
+  issues: 'Issue Centre',
 };
 
 function mapRecurringCategoryToTxCategory(cat: RecurringItem['category']): TransactionCategory {
-  if (cat === 'loan_emi') return 'debt_principal';
-  if (cat === 'insurance') return 'other';
+  if (cat === 'loan_emi') return 'loan_emi';
+  if (cat === 'insurance') return 'insurance';
   return cat as TransactionCategory;
 }
 
 export default function App() {
-  // Run safe, non-destructive schema migration before first data hydration
   useMemo(() => {
     initializeFinFlowStorage();
   }, []);
@@ -114,7 +144,6 @@ export default function App() {
     loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, [])
   );
 
-  // Hydrate IndexedDB Vault documents asynchronously on mount
   useEffect(() => {
     let mounted = true;
     loadCompleteDataAsync().then((bundle) => {
@@ -132,11 +161,62 @@ export default function App() {
     return !!s.isPinEnabled;
   });
 
+  const [issues, setIssues] = useState<DiagnosticIssue[]>(() => loadIssues());
+  const [diagnosticLogs, setDiagnosticLogs] = useState<DiagnosticLogEntry[]>(() =>
+    loadDiagnosticLogs()
+  );
+
+  const refreshDiagnostics = useCallback(() => {
+    setIssues(loadIssues());
+    setDiagnosticLogs(loadDiagnosticLogs());
+  }, []);
+
+  useEffect(() => {
+    installGlobalDiagnosticListeners();
+    return subscribeDiagnostics(() => {
+      refreshDiagnostics();
+    });
+  }, [refreshDiagnostics]);
+
   const [activeTab, setActiveTab] = useState<AppTab>('overview');
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddInitialDate, setQuickAddInitialDate] = useState<string | undefined>(undefined);
+  const [quickAddInitialType, setQuickAddInitialType] = useState<TransactionType>('expense');
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isReportIssueOpen, setIsReportIssueOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isWelcomeTourOpen, setIsWelcomeTourOpen] = useState(false);
+
+  const [popFeedback, setPopFeedback] = useState<{
+    id: number;
+    title: string;
+    amountLabel: string;
+    tone: 'income' | 'expense' | 'transfer';
+  } | null>(null);
+  const popTimerRef = useRef<number | null>(null);
+
+  const triggerPopBanner = useCallback(
+    (title: string, amountLabel: string, tone: 'income' | 'expense' | 'transfer') => {
+      if (popTimerRef.current) window.clearTimeout(popTimerRef.current);
+      setPopFeedback({ id: Date.now(), title, amountLabel, tone });
+      popTimerRef.current = window.setTimeout(() => {
+        setPopFeedback(null);
+      }, 2600);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -165,7 +245,8 @@ export default function App() {
     setVaultDocuments(bundle.vault);
     setDeficits(bundle.deficits);
     setSettings(bundle.settings);
-  }, []);
+    refreshDiagnostics();
+  }, [refreshDiagnostics]);
 
   const updateTransactions = (next: Transaction[]) => {
     setTransactions(next);
@@ -222,22 +303,57 @@ export default function App() {
   const workingDaysRule = settings.workingDaysRule || 'mon_sat';
   const notation = settings.numberNotation || 'indian';
 
-  // 1. Transaction CRUD
   const handleSaveTransaction = (
     txData: Omit<Transaction, 'id' | 'createdAt'>,
     existingId?: string
   ) => {
-    if (existingId) {
-      updateTransactions(
-        transactions.map((t) => (t.id === existingId ? { ...t, ...txData } : t))
+    try {
+      if (!Number.isFinite(txData.amount) || txData.amount < 0) {
+        recordAutomaticIssue({
+          title: 'Rejected invalid transaction amount operation',
+          description: 'Attempted to save a transaction with non-finite or negative amount.',
+          category: 'transaction_error',
+          severity: 'high',
+          module: 'App.handleSaveTransaction',
+          operation: existingId ? 'updateTransaction' : 'createTransaction',
+          affectedScreen: activeTab,
+          expectedResult: 'Finite non-negative numeric amount',
+          observedResult: `amount=${String(txData.amount)}`,
+        });
+        return;
+      }
+
+      if (existingId) {
+        updateTransactions(
+          transactions.map((t) => (t.id === existingId ? { ...t, ...txData } : t))
+        );
+      } else {
+        const newTx: Transaction = {
+          ...txData,
+          id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          createdAt: new Date().toISOString(),
+        };
+        updateTransactions([newTx, ...transactions]);
+      }
+
+      const formatted = formatCurrency(txData.amount, settings.currency, { notation });
+      const sign = txData.type === 'income' ? '+' : txData.type === 'expense' ? '-' : '';
+      triggerPopBanner(
+        existingId ? `Updated: ${txData.title}` : `Logged: ${txData.title}`,
+        `${sign}${formatted}`,
+        txData.type
       );
-    } else {
-      const newTx: Transaction = {
-        ...txData,
-        id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        createdAt: new Date().toISOString(),
-      };
-      updateTransactions([newTx, ...transactions]);
+    } catch (err: any) {
+      recordAutomaticIssue({
+        title: 'Failed financial transaction save operation',
+        description: err?.message || 'Transaction persistence threw an unexpected error.',
+        category: 'transaction_error',
+        severity: 'critical',
+        module: 'App.handleSaveTransaction',
+        operation: existingId ? 'updateTransaction' : 'createTransaction',
+        stackTrace: err?.stack,
+        affectedScreen: activeTab,
+      });
     }
   };
 
@@ -247,10 +363,10 @@ export default function App() {
 
   const handleEditTransaction = (tx: Transaction) => {
     setEditingTransaction(tx);
+    setQuickAddInitialType(tx.type);
     setIsQuickAddOpen(true);
   };
 
-  // 2. Recurring Bills & Salary
   const handleAddRecurring = (item: Omit<RecurringItem, 'id'>) => {
     const newItem: RecurringItem = {
       ...item,
@@ -278,7 +394,6 @@ export default function App() {
       item.category === 'salary' && salaryPeriod ? `${salaryPeriod}-15` : effectiveDate;
     const occ = getRecurringOccurrenceStatus(item, transactions, refForPeriod, workingDaysRule);
 
-    // Prevent accidental duplicate payment for an already-settled period
     if (occ.status === 'paid') {
       return;
     }
@@ -311,9 +426,13 @@ export default function App() {
     updateRecurring(
       recurring.map((r) => (r.id === item.id ? { ...r, lastPaidDate: effectiveDate } : r))
     );
+    triggerPopBanner(
+      `${item.type === 'income' ? 'Credited' : 'Paid'}: ${item.title}`,
+      `${item.type === 'income' ? '+' : '-'}${formatCurrency(amountToRecord, settings.currency, { notation })}`,
+      item.type
+    );
   };
 
-  // 3. Lending & Loans
   const handleAddLoan = (
     loan: Omit<LoanRecord, 'id' | 'repaymentHistory'>,
     recordCashOutflow: boolean
@@ -431,7 +550,6 @@ export default function App() {
     }
   };
 
-  // 4. Borrowed Money & Liabilities
   const handleAddDebt = (
     debt: Omit<DebtRecord, 'id' | 'repaymentHistory'>,
     recordCashInflow: boolean
@@ -542,7 +660,6 @@ export default function App() {
     updateDebts(debts.filter((d) => d.id !== id));
   };
 
-  // 5. Business & Dividends
   const handleAddBusiness = (
     biz: Omit<BusinessInvestment, 'id'>,
     recordCashOutflow: boolean
@@ -666,7 +783,6 @@ export default function App() {
     updateDividends(dividends.filter((d) => d.id !== id));
   };
 
-  // 6. Notes
   const handleAddNote = (note: Omit<FinancialNote, 'id' | 'updatedAt'>) => {
     const newNote: FinancialNote = {
       ...note,
@@ -688,7 +804,6 @@ export default function App() {
     updateNotes(notes.filter((n) => n.id !== id));
   };
 
-  // 7. IndexedDB Document Vault
   const handleAddDocument = async (doc: Omit<VaultDocument, 'id' | 'createdAt'>) => {
     const newDoc: VaultDocument = {
       ...doc,
@@ -704,7 +819,6 @@ export default function App() {
     setVaultDocuments(nextDocs);
   };
 
-  // 8. Deficit Audits
   const handleSaveDeficitAudit = (entry: Omit<DeficitAuditEntry, 'id' | 'createdAt'>) => {
     const newAudit: DeficitAuditEntry = {
       ...entry,
@@ -723,6 +837,11 @@ export default function App() {
     }).length;
   }, [recurring, transactions, todayIST, workingDaysRule]);
 
+  const openIssuesCount = useMemo(
+    () => issues.filter(isIssueOpen).length,
+    [issues]
+  );
+
   const dataBundle: FinFlowDataBundle = useMemo(
     () => ({
       transactions,
@@ -735,6 +854,8 @@ export default function App() {
       vault: vaultDocuments,
       deficits,
       settings,
+      issues,
+      diagnosticLogs,
     }),
     [
       transactions,
@@ -747,17 +868,26 @@ export default function App() {
       vaultDocuments,
       deficits,
       settings,
+      issues,
+      diagnosticLogs,
     ]
   );
 
-  const openQuickAddBlank = (initialDate?: string) => {
+  const openQuickAddBlank = (defaultType: TransactionType = 'expense', initialDate?: string) => {
     setEditingTransaction(null);
+    setQuickAddInitialType(defaultType);
     setQuickAddInitialDate(initialDate);
     setIsQuickAddOpen(true);
   };
 
+  const handleFooterExportBackup = async () => {
+    const payload = await exportFullBackup();
+    handleUpdateSettings({ lastBackupDate: payload.exportedAt });
+  };
+
   return (
-    <div className="min-h-screen bg-[#F6F8FB] dark:bg-[#0B1120] text-[#172033] dark:text-slate-100 flex font-sans transition-colors">
+    <MotionConfig reducedMotion="user">
+    <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0A111F] text-[#111827] dark:text-[#F8FAFC] flex font-sans transition-colors">
       {isLocked && settings.isPinEnabled && (
         <PINLockScreen
           storedPin={settings.pin}
@@ -770,15 +900,24 @@ export default function App() {
       <SidebarNav
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        onOpenQuickAdd={() => openQuickAddBlank()}
+        onOpenQuickAdd={() => openQuickAddBlank('expense')}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenReportIssue={() => setIsReportIssueOpen(true)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        onOpenWelcomeTour={() => setIsWelcomeTourOpen(true)}
         urgentDueCount={urgentDueCount}
+        openIssuesCount={openIssuesCount}
       />
 
       {/* Right Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar
           pageTitle={TAB_TITLES[activeTab]}
+          isHome={activeTab === 'overview'}
+          onBackHome={() => setActiveTab('overview')}
+          onOpenMore={() => setActiveTab('more')}
+          onOpenIssues={() => setActiveTab('issues')}
+          openIssuesCount={openIssuesCount}
           currentCurrency={settings.currency}
           onCurrencyChange={(curr: CurrencyCode) => handleUpdateSettings({ currency: curr })}
           isPrivacyMode={settings.isPrivacyMode}
@@ -787,17 +926,61 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
           onLockApp={() => setIsLocked(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenQuickAdd={() => openQuickAddBlank()}
+          onOpenQuickAdd={() => openQuickAddBlank('expense')}
+          onOpenReportIssue={() => setIsReportIssueOpen(true)}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />
 
         {!isOnline && (
-          <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-semibold flex items-center justify-center gap-2">
+          <div className="bg-[#C9A24E] text-[#0B1F3B] px-4 py-2 text-xs font-bold flex items-center justify-center gap-2">
             <WifiOff className="w-4 h-4" />
             <span>Offline Mode — All data is stored locally on your device.</span>
           </div>
         )}
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
+        {/* Celebratory Spring Pop Confirmation Banner */}
+        <AnimatePresence>
+          {popFeedback && (
+            <motion.div
+              key={popFeedback.id}
+              initial={{ opacity: 0, y: -20, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 26 }}
+              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
+            >
+              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#0B1F3B] text-white border border-[#C9A24E]/60 shadow-[0_12px_28px_rgba(11,31,59,0.34)] whitespace-nowrap">
+                <CheckCircle2 className="w-4 h-4 text-[#C9A24E] shrink-0" />
+                <span className="text-xs font-semibold">{popFeedback.title}</span>
+                <span
+                  className={`text-xs font-mono-numbers font-bold ${
+                    popFeedback.tone === 'income'
+                      ? 'text-[#4ADE80]'
+                      : popFeedback.tone === 'expense'
+                      ? 'text-[#FCA5A5]'
+                      : 'text-[#C9A24E]'
+                  }`}
+                >
+                  {popFeedback.amountLabel}
+                </span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-28 lg:pb-10">
+          <ErrorBoundary
+            scopeName={`FinTrack.${activeTab}`}
+            onOpenIssueCentre={() => setActiveTab('issues')}
+          >
+          <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
           {activeTab === 'overview' && (
             <DashboardView
               transactions={transactions}
@@ -808,6 +991,7 @@ export default function App() {
               dividends={dividends}
               deficits={deficits}
               openingBalance={settings.openingBalance}
+              openingBalances={settings.openingBalances}
               workingDaysRule={workingDaysRule}
               currency={settings.currency}
               notation={notation}
@@ -816,7 +1000,7 @@ export default function App() {
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
               onNavigateToTab={setActiveTab}
-              onOpenQuickAdd={() => openQuickAddBlank()}
+              onOpenQuickAdd={(defaultType) => openQuickAddBlank(defaultType || 'expense')}
               onOpenOpeningBalanceSetup={() => setIsSettingsOpen(true)}
               onSaveDeficitAudit={handleSaveDeficitAudit}
             />
@@ -826,10 +1010,11 @@ export default function App() {
             <TransactionsView
               transactions={transactions}
               openingBalance={settings.openingBalance}
+              openingBalances={settings.openingBalances}
               currency={settings.currency}
               notation={notation}
               isPrivacyMode={settings.isPrivacyMode}
-              onOpenQuickAdd={() => openQuickAddBlank()}
+              onOpenQuickAdd={() => openQuickAddBlank('expense')}
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
@@ -845,6 +1030,8 @@ export default function App() {
               onUpdateLoan={handleUpdateLoan}
               onDeleteLoan={handleDeleteLoan}
               onLogRepayment={handleLogRepayment}
+              onNavigateBorrowed={() => setActiveTab('debts')}
+              totalBorrowedOutstanding={debts.reduce((s, d) => s + (d.remainingPrincipal || 0), 0)}
             />
           )}
 
@@ -867,12 +1054,15 @@ export default function App() {
             <MoreHubView
               onNavigate={setActiveTab}
               onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenReportIssue={() => setIsReportIssueOpen(true)}
+              onOpenWelcomeTour={() => setIsWelcomeTourOpen(true)}
               counts={{
                 urgentBills: urgentDueCount,
                 activeDebts: debts.filter((d) => d.status === 'active' && d.remainingPrincipal > 0)
                   .length,
                 notesOpen: notes.filter((n) => n.status !== 'settled').length,
                 vaultDocs: vaultDocuments.length,
+                openIssues: openIssuesCount,
               }}
             />
           )}
@@ -901,6 +1091,8 @@ export default function App() {
               onAddDebt={handleAddDebt}
               onLogDebtRepayment={handleLogDebtRepayment}
               onDeleteDebt={handleDeleteDebt}
+              onNavigateLending={() => setActiveTab('lending')}
+              totalLentOutstanding={loans.reduce((s, l) => s + (l.remainingPrincipal || 0), 0)}
             />
           )}
 
@@ -913,6 +1105,7 @@ export default function App() {
               businesses={businesses}
               dividends={dividends}
               openingBalance={settings.openingBalance}
+              openingBalances={settings.openingBalances}
               workingDaysRule={workingDaysRule}
               currency={settings.currency}
               notation={notation}
@@ -926,11 +1119,12 @@ export default function App() {
               recurring={recurring}
               loans={loans}
               openingBalance={settings.openingBalance}
+              openingBalances={settings.openingBalances}
               workingDaysRule={workingDaysRule}
               currency={settings.currency}
               notation={notation}
               isPrivacyMode={settings.isPrivacyMode}
-              onOpenQuickAddWithDate={(d) => openQuickAddBlank(d)}
+              onOpenQuickAddWithDate={(d) => openQuickAddBlank('expense', d)}
               onEditTransaction={handleEditTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
@@ -955,18 +1149,62 @@ export default function App() {
               onDeleteDocument={handleDeleteDocument}
             />
           )}
+
+          {activeTab === 'issues' && (
+            <IssueCentreView
+              issues={issues}
+              logs={diagnosticLogs}
+              onOpenReportModal={() => setIsReportIssueOpen(true)}
+              onRunDiagnosticsScan={() => runAutomatedDiagnosticsScan(dataBundle)}
+              onStatusChange={(id, status, note) => updateIssueStatus(id, status, note)}
+              onEditIssue={(id, patch) => editIssueDetails(id, patch)}
+              onAddComment={(id, text) => addIssueComment(id, text)}
+              onLinkIssue={(id, targetId) => linkRelatedIssues(id, targetId)}
+              onUnlinkIssue={(id, targetId) => unlinkRelatedIssues(id, targetId)}
+              onDeleteIssue={(id) => deleteIssue(id)}
+              onClearLogsPreserveIssues={() => clearDiagnosticLogs({ preserveIssues: true })}
+              onRefreshDiagnostics={refreshDiagnostics}
+            />
+          )}
+          </motion.div>
+          </AnimatePresence>
+          </ErrorBoundary>
         </main>
+
+        <AppFooter
+          onNavigate={setActiveTab}
+          onExportBackup={handleFooterExportBackup}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenReportIssue={() => setIsReportIssueOpen(true)}
+          isPrivacyMode={settings.isPrivacyMode}
+          onTogglePrivacy={() => handleUpdateSettings({ isPrivacyMode: !settings.isPrivacyMode })}
+          transactionCount={transactions.length}
+          vaultCount={vaultDocuments.length}
+        />
       </div>
+
+      {/* Mobile Floating Champagne Gold Quick Add FAB */}
+      <motion.button
+        type="button"
+        onClick={() => openQuickAddBlank('expense')}
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.92 }}
+        aria-label="New Transaction"
+        title="New Transaction"
+        className="lg:hidden fixed bottom-[82px] right-4 z-35 w-13 h-13 rounded-full ft-btn-gold flex items-center justify-center"
+      >
+        <Plus className="w-6 h-6 stroke-[2.5]" />
+      </motion.button>
 
       {/* Mobile Bottom Nav */}
       <BottomNavBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        onOpenQuickAdd={() => openQuickAddBlank()}
+        onOpenQuickAdd={() => openQuickAddBlank('expense')}
         urgentDueCount={urgentDueCount}
       />
 
-      {/* Quick Add / Edit Transaction */}
+      {/* 3-4 Click Quick Add / Edit Transaction Pop */}
       <QuickAddModal
         isOpen={isQuickAddOpen}
         onClose={() => {
@@ -975,14 +1213,15 @@ export default function App() {
           setQuickAddInitialDate(undefined);
         }}
         onSave={handleSaveTransaction}
+        initialType={quickAddInitialType}
         editingTransaction={
           editingTransaction
             ? editingTransaction
             : quickAddInitialDate
             ? ({
                 id: '',
-                type: 'expense',
-                category: 'groceries',
+                type: quickAddInitialType,
+                category: quickAddInitialType === 'income' ? 'salary' : 'groceries',
                 title: '',
                 amount: 0,
                 date: quickAddInitialDate,
@@ -993,7 +1232,6 @@ export default function App() {
         currency={settings.currency}
       />
 
-      {/* Settings & Backups */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -1002,6 +1240,35 @@ export default function App() {
         onUpdateSettings={handleUpdateSettings}
         onDataRestored={reloadAllData}
       />
+
+      <ReportIssueModal
+        isOpen={isReportIssueOpen}
+        onClose={() => setIsReportIssueOpen(false)}
+        currentScreen={activeTab}
+        onIssueSubmitted={refreshDiagnostics}
+        onOpenIssueCentre={() => setActiveTab('issues')}
+      />
+
+      <WelcomeShowcaseModal
+        isOpen={isWelcomeTourOpen}
+        onClose={() => setIsWelcomeTourOpen(false)}
+      />
+
+      <CommandPaletteModal
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onNavigate={setActiveTab}
+        onOpenQuickAdd={() => openQuickAddBlank('expense')}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenReportIssue={() => setIsReportIssueOpen(true)}
+        onExportBackup={handleFooterExportBackup}
+        onTogglePrivacy={() => handleUpdateSettings({ isPrivacyMode: !settings.isPrivacyMode })}
+        onToggleTheme={handleToggleTheme}
+        onRunDiagnosticsScan={() => runAutomatedDiagnosticsScan(dataBundle)}
+        currentTheme={settings.theme}
+        isPrivacyMode={settings.isPrivacyMode}
+      />
     </div>
+    </MotionConfig>
   );
 }

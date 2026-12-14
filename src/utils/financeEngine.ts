@@ -223,6 +223,7 @@ export function classifyTransaction(tx: Transaction): TransactionClassification 
 
 export interface CashBalanceSummary {
   openingBalance: number;
+  anchoredMonthKey?: string;
   cashInflows: number;
   cashOutflows: number;
   availableCash: number; // NEVER clamped with Math.max(0, ...)
@@ -242,7 +243,8 @@ export interface CashBalanceSummary {
 export function calculateCashBalances(
   transactions: Transaction[],
   openingBalance: number = 0,
-  upToDateStr?: string
+  upToDateStr?: string,
+  monthlyOpeningOverrides?: Record<string, number>
 ): CashBalanceSummary {
   const safeOpening = Number.isFinite(openingBalance) ? openingBalance : 0;
   let cashInflows = 0;
@@ -285,10 +287,47 @@ export function calculateCashBalances(
     if (c.isBusinessCapitalReturn) businessCapitalReturnInflow += tx.amount;
   }
 
-  const availableCash = safeOpening + cashInflows - cashOutflows;
+  // If global openingBalance is 0/unset and v3.1 per-month openingBalances exist,
+  // anchor from the latest applicable monthly opening balance up to cutoffDate.
+  let anchoredMonthKey: string | undefined;
+  let effectiveOpeningForCash = safeOpening;
+  let availableCash = safeOpening + cashInflows - cashOutflows;
+
+  if (
+    safeOpening === 0 &&
+    monthlyOpeningOverrides &&
+    typeof monthlyOpeningOverrides === 'object'
+  ) {
+    const cutoffMonth = (upToDateStr || getTodayIST()).slice(0, 7);
+    const validMonths = Object.keys(monthlyOpeningOverrides)
+      .filter(
+        (mk) =>
+          /^\d{4}-\d{2}$/.test(mk) &&
+          mk <= cutoffMonth &&
+          Number.isFinite(monthlyOpeningOverrides[mk])
+      )
+      .sort();
+    if (validMonths.length > 0) {
+      const latestMonth = validMonths[validMonths.length - 1];
+      const anchorStart = `${latestMonth}-01`;
+      let sinceAnchorDelta = 0;
+      for (const tx of transactions) {
+        const txDate = normalizeToISTDateOnly(tx.date);
+        if (!txDate || txDate < anchorStart) continue;
+        if (upToDateStr && txDate > upToDateStr) continue;
+        const c = classifyTransaction(tx);
+        if (!c.isValid) continue;
+        sinceAnchorDelta += c.cashDelta;
+      }
+      anchoredMonthKey = latestMonth;
+      effectiveOpeningForCash = monthlyOpeningOverrides[latestMonth];
+      availableCash = effectiveOpeningForCash + sinceAnchorDelta;
+    }
+  }
 
   return {
-    openingBalance: safeOpening,
+    openingBalance: effectiveOpeningForCash,
+    anchoredMonthKey,
     cashInflows,
     cashOutflows,
     availableCash,
@@ -335,7 +374,8 @@ export function calculateHistoricalBalances(
   transactions: Transaction[],
   openingBalance: number = 0,
   year: number,
-  month1to12: number
+  month1to12: number,
+  monthlyOpeningOverrides?: Record<string, number>
 ): MonthlyHistoricalReport {
   const monthKey = `${year}-${String(month1to12).padStart(2, '0')}`;
   const firstDayStr = formatDateOnly(year, month1to12, 1);
@@ -390,7 +430,13 @@ export function calculateHistoricalBalances(
     }
   }
 
-  const monthOpeningBalance = safeOpening + priorDelta;
+  const hasMonthOverride =
+    safeOpening === 0 &&
+    monthlyOpeningOverrides &&
+    Number.isFinite(monthlyOpeningOverrides[monthKey]);
+  const monthOpeningBalance = hasMonthOverride
+    ? monthlyOpeningOverrides![monthKey]
+    : safeOpening + priorDelta;
   let runningBalance = monthOpeningBalance;
   const dailyBalances: DailyBalancePoint[] = [];
 
@@ -1067,9 +1113,10 @@ export function calculateDebtMetrics(debts: DebtRecord[]): DebtPortfolioSummary 
     }
 
     for (const rep of debt.repaymentHistory || []) {
-      if (rep.type === 'principal') totalPrincipalRepaid += rep.amount || 0;
-      else if (rep.type === 'interest') totalInterestPaid += rep.amount || 0;
-      else if (rep.type === 'combined') {
+      const repType = rep.type || 'principal';
+      if (repType === 'principal') totalPrincipalRepaid += rep.amount || 0;
+      else if (repType === 'interest') totalInterestPaid += rep.amount || 0;
+      else if (repType === 'combined') {
         totalPrincipalRepaid += rep.principalComponent || 0;
         totalInterestPaid += rep.interestComponent || 0;
       }

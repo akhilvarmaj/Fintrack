@@ -22,6 +22,8 @@ export type TransactionCategory =
   | 'health'
   | 'travel'
   | 'investment'
+  | 'loan_emi'
+  | 'insurance'
   | 'other';
 
 export interface Transaction {
@@ -120,6 +122,7 @@ export interface DebtRepayment {
   type: 'interest' | 'principal' | 'combined';
   interestComponent?: number;
   principalComponent?: number;
+  paymentMode?: string;
   notes?: string;
   transactionId?: string;
 }
@@ -133,6 +136,7 @@ export interface DebtRecord {
   interestRatePercent: number; // monthly %
   monthlyDueDay?: number;
   borrowedDate: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD (optional target/maturity date from v3.1)
   firstDueDate?: string; // YYYY-MM-DD
   borrowingTransactionId?: string;
   status: 'active' | 'paused' | 'cleared';
@@ -182,6 +186,8 @@ export interface FinancialNote {
   priority: NotePriority;
   dueDate?: string; // YYYY-MM-DD
   relatedAmount?: number;
+  category?: string;
+  isTodo?: boolean;
   tags?: string[];
   comments: NoteComment[];
   updatedAt: string;
@@ -232,6 +238,7 @@ export interface AppSettings {
   isPrivacyMode: boolean;
   openingBalance?: number;
   openingBalanceDate?: string; // YYYY-MM-DD
+  openingBalances?: Record<string, number>; // Optional per-month opening overrides (v3.1 compat)
   workingDaysRule?: WorkingDaysRule;
   timezone?: string;
   dataSchemaVersion?: number;

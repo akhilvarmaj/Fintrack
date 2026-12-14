@@ -1,4 +1,5 @@
 import { VaultDocument } from '../types/finance';
+import { logDiagnostic } from './diagnosticsService';
 
 const DB_NAME = 'finflow_vault_db';
 const DB_VERSION = 1;
@@ -37,8 +38,15 @@ export async function getAllVaultDocumentsFromIDB(): Promise<VaultDocument[]> {
       req.onsuccess = () => resolve((req.result as VaultDocument[]) || []);
       req.onerror = () => reject(req.error || new Error('Failed to read Vault documents'));
     });
-  } catch (err) {
+  } catch (err: any) {
     console.warn('IndexedDB Vault read fallback:', err);
+    logDiagnostic('WARNING', {
+      module: 'vaultDb',
+      operation: 'getAllVaultDocumentsFromIDB',
+      errorCategory: 'indexeddb_vault',
+      message: err?.message || 'IndexedDB Vault read failed; using localStorage fallback',
+      stackTrace: err?.stack,
+    });
     return [];
   }
 }
@@ -54,8 +62,16 @@ export async function putVaultDocumentInIDB(doc: VaultDocument): Promise<boolean
       req.onsuccess = () => resolve(true);
       req.onerror = () => reject(req.error || new Error('Failed to save Vault document'));
     });
-  } catch (err) {
+  } catch (err: any) {
     console.warn('IndexedDB Vault write fallback:', err);
+    logDiagnostic('ERROR', {
+      module: 'vaultDb',
+      operation: 'putVaultDocumentInIDB',
+      errorCategory: 'indexeddb_vault',
+      message: err?.message || 'IndexedDB Vault write failed',
+      stackTrace: err?.stack,
+      recordRefs: [`vault:${doc.id}`],
+    });
     return false;
   }
 }
@@ -71,8 +87,16 @@ export async function deleteVaultDocumentFromIDB(id: string): Promise<boolean> {
       req.onsuccess = () => resolve(true);
       req.onerror = () => reject(req.error || new Error('Failed to delete Vault document'));
     });
-  } catch (err) {
+  } catch (err: any) {
     console.warn('IndexedDB Vault delete fallback:', err);
+    logDiagnostic('ERROR', {
+      module: 'vaultDb',
+      operation: 'deleteVaultDocumentFromIDB',
+      errorCategory: 'indexeddb_vault',
+      message: err?.message || 'IndexedDB Vault delete failed',
+      stackTrace: err?.stack,
+      recordRefs: [`vault:${id}`],
+    });
     return false;
   }
 }
@@ -93,8 +117,15 @@ export async function replaceAllVaultDocumentsInIDB(docs: VaultDocument[]): Prom
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error || new Error('Failed to replace Vault documents'));
     });
-  } catch (err) {
+  } catch (err: any) {
     console.warn('IndexedDB Vault replace fallback:', err);
+    logDiagnostic('ERROR', {
+      module: 'vaultDb',
+      operation: 'replaceAllVaultDocumentsInIDB',
+      errorCategory: 'indexeddb_vault',
+      message: err?.message || 'IndexedDB Vault replace failed',
+      stackTrace: err?.stack,
+    });
     return false;
   }
 }

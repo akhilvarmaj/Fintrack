@@ -1,5 +1,56 @@
 import React, { useEffect } from 'react';
-import { X, AlertTriangle } from 'lucide-react';
+import { motion } from 'motion/react';
+import { X, AlertTriangle, Loader2 } from 'lucide-react';
+
+export type ButtonVariant = 'primary' | 'gold' | 'emerald' | 'secondary' | 'outline' | 'ghost' | 'destructive';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  isLoading?: boolean;
+}
+
+const VARIANT_CLASSES: Record<ButtonVariant, string> = {
+  primary: 'ft-btn-primary',
+  gold: 'ft-btn-gold',
+  emerald: 'ft-btn-emerald',
+  secondary:
+    'ft-brutal-press bg-[#EDF1F7] dark:bg-[#16233B] text-[#111827] dark:text-[#F8FAFC] border border-[#0B1F3B]/15 dark:border-white/12 hover:bg-[#E2E8F0] dark:hover:bg-[#1D2D4A]',
+  outline:
+    'ft-brutal-press bg-[#FFFFFF] dark:bg-[#111B2E] text-[#111827] dark:text-[#F8FAFC] border border-[#0B1F3B]/16 dark:border-white/14 hover:bg-[#F4F6F9] dark:hover:bg-[#16233B]',
+  ghost:
+    'bg-transparent text-[#4B5563] dark:text-[#CBD5E1] border border-transparent hover:text-[#0B1F3B] dark:hover:text-[#F8FAFC] hover:bg-[#E8EDF4]/70 dark:hover:bg-[#16233B]',
+  destructive:
+    'ft-brutal-press bg-[#DC2626] text-white border border-[#991B1B] hover:bg-[#B91C1C]',
+};
+
+const SIZE_CLASSES: Record<ButtonSize, string> = {
+  sm: 'min-h-[36px] px-3 py-1.5 text-xs rounded-xl gap-1.5',
+  md: 'min-h-[42px] px-4 py-2 text-xs sm:text-sm rounded-xl gap-2',
+  lg: 'min-h-[48px] px-5 py-2.5 text-sm rounded-2xl gap-2',
+};
+
+export const Button: React.FC<ButtonProps> = ({
+  variant = 'primary',
+  size = 'md',
+  isLoading = false,
+  disabled,
+  className = '',
+  children,
+  type = 'button',
+  ...rest
+}) => (
+  <button
+    type={type}
+    disabled={disabled || isLoading}
+    className={`ft-btn inline-flex items-center justify-center font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+    {...rest}
+  >
+    {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+    {children}
+  </button>
+);
 
 export const SurfaceCard: React.FC<{
   children: React.ReactNode;
@@ -15,11 +66,11 @@ export const SectionHeader: React.FC<{
 }> = ({ title, subtitle, action }) => (
   <div className="flex items-center justify-between gap-3">
     <div className="min-w-0">
-      <h2 className="text-base sm:text-lg font-semibold text-[#172033] dark:text-slate-100 truncate">
+      <h2 className="text-base sm:text-lg font-bold font-display text-[#111827] dark:text-[#F8FAFC] truncate">
         {title}
       </h2>
       {subtitle && (
-        <p className="text-xs text-[#667085] dark:text-slate-400 mt-0.5 truncate">{subtitle}</p>
+        <p className="text-xs text-[#6B7280] dark:text-[#94A3B8] mt-0.5 truncate">{subtitle}</p>
       )}
     </div>
     {action && <div className="shrink-0">{action}</div>}
@@ -33,26 +84,22 @@ export const EmptyState: React.FC<{
   actionLabel?: string;
   onAction?: () => void;
 }> = ({ icon, title, description, actionLabel, onAction }) => (
-  <div className="ft-card rounded-2xl p-8 sm:p-10 text-center space-y-3.5">
-    <div className="w-12 h-12 rounded-xl bg-[#F1F5F9] dark:bg-slate-800 text-[#172B4D] dark:text-blue-400 flex items-center justify-center mx-auto">
+  <div className="ft-card rounded-3xl p-8 sm:p-10 text-center space-y-4">
+    <div className="w-12 h-12 rounded-2xl ft-well text-[#0B1F3B] dark:text-[#C9A24E] flex items-center justify-center mx-auto">
       {icon}
     </div>
-    <div className="max-w-sm mx-auto space-y-1">
-      <h3 className="text-sm sm:text-base font-semibold text-[#172033] dark:text-slate-100">
+    <div className="max-w-sm mx-auto space-y-1.5">
+      <h3 className="text-base sm:text-lg font-display font-bold text-[#111827] dark:text-[#F8FAFC]">
         {title}
       </h3>
-      <p className="text-xs sm:text-sm text-[#667085] dark:text-slate-400 leading-relaxed">
+      <p className="text-xs sm:text-sm text-[#4B5563] dark:text-[#CBD5E1] leading-relaxed">
         {description}
       </p>
     </div>
     {actionLabel && onAction && (
-      <button
-        type="button"
-        onClick={onAction}
-        className="ft-btn ft-btn-primary inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold min-h-[44px] whitespace-nowrap"
-      >
+      <Button variant="primary" size="md" onClick={onAction}>
         {actionLabel}
-      </button>
+      </Button>
     )}
   </div>
 );
@@ -63,8 +110,17 @@ export const ModalSheet: React.FC<{
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  headerArtwork?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ isOpen, onClose, title, subtitle, maxWidthClass = 'max-w-lg', children }) => {
+}> = ({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  maxWidthClass = 'max-w-lg',
+  headerArtwork,
+  children,
+}) => {
   useEffect(() => {
     if (!isOpen) return;
     const prev = document.body.style.overflow;
@@ -83,41 +139,50 @@ export const ModalSheet: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0B1F3B]/55 backdrop-blur-sm p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div
-        className={`w-full ${maxWidthClass} bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-800 rounded-t-3xl sm:rounded-2xl shadow-xl flex flex-col max-h-[92vh] overflow-hidden`}
+      <motion.div
+        initial={{ opacity: 0.85, y: 24, scale: 0.94 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 16, scale: 0.95 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 28, mass: 0.72 }}
+        className={`w-full ${maxWidthClass} bg-[#FFFFFF] dark:bg-[#111B2E] border border-[#0B1F3B]/15 dark:border-white/12 rounded-t-3xl sm:rounded-3xl shadow-[0_24px_48px_-12px_rgba(11,31,59,0.35)] flex flex-col max-h-[92vh] overflow-hidden`}
       >
-        {/* Mobile grab handle */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1">
-          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+          <div className="w-10 h-1.5 rounded-full bg-[#0B1F3B]/15 dark:bg-white/20" />
         </div>
 
-        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-[#E7EBF0] dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-semibold text-[#172033] dark:text-slate-100 truncate">
-              {title}
-            </h3>
-            {subtitle && (
-              <p className="text-xs text-[#667085] dark:text-slate-400 truncate mt-0.5">
-                {subtitle}
-              </p>
-            )}
+        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-[#0B1F3B]/10 dark:border-white/10 flex items-center justify-between gap-3 bg-[#F4F6F9]/85 dark:bg-[#0D1626]">
+          <div className="min-w-0 flex items-center gap-3">
+            {headerArtwork && <div className="shrink-0">{headerArtwork}</div>}
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-display font-bold text-[#111827] dark:text-[#F8FAFC] truncate">
+                {title}
+              </h3>
+              {subtitle && (
+                <p className="text-xs text-[#6B7280] dark:text-[#94A3B8] truncate mt-0.5">
+                  {subtitle}
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="min-w-[40px] min-h-[40px] rounded-xl text-[#667085] hover:text-[#172033] dark:text-slate-400 dark:hover:text-white hover:bg-[#F1F5F9] dark:hover:bg-slate-800 flex items-center justify-center transition-colors shrink-0"
+            className="ft-btn ft-brutal-press min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#FFFFFF] dark:bg-[#16233B] border border-[#0B1F3B]/14 dark:border-white/12 text-[#111827] dark:text-[#F8FAFC] flex items-center justify-center shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4 stroke-[2.2]" />
           </button>
         </div>
 
         <div className="p-5 sm:p-6 overflow-y-auto no-scrollbar flex-1">{children}</div>
-      </div>
+      </motion.div>
     </div>
   );
 };
@@ -142,49 +207,52 @@ export const ConfirmDialog: React.FC<{
   if (!isOpen) return null;
   return (
     <div
-      className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-60 flex items-center justify-center bg-[#0B1F3B]/60 backdrop-blur-sm p-4"
       role="alertdialog"
       aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
     >
-      <div className="w-full max-w-sm bg-white dark:bg-[#111827] border border-[#E7EBF0] dark:border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+      <motion.div
+        initial={{ opacity: 0.85, y: 12, scale: 0.94 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 460, damping: 28, mass: 0.65 }}
+        className="w-full max-w-sm bg-[#FFFFFF] dark:bg-[#111B2E] border border-[#0B1F3B]/15 dark:border-white/12 rounded-3xl p-5 shadow-[0_24px_48px_-12px_rgba(11,31,59,0.38)] space-y-4"
+      >
         <div className="flex items-start gap-3">
           <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
               destructive
-                ? 'bg-red-50 text-[#DC5555] dark:bg-red-500/15 dark:text-red-400'
-                : 'bg-blue-50 text-[#3B82F6] dark:bg-blue-500/15 dark:text-blue-400'
+                ? 'bg-[#FEE2E2] text-[#DC2626] dark:bg-[#DC2626]/20 dark:text-[#FB7185]'
+                : 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#C9A24E]/20 dark:text-[#D4AF5A]'
             }`}
           >
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="text-base font-semibold text-[#172033] dark:text-slate-100">{title}</h4>
-            <p className="text-xs sm:text-sm text-[#667085] dark:text-slate-400 mt-1 leading-relaxed">
+            <h4 className="text-base font-display font-bold text-[#111827] dark:text-[#F8FAFC]">
+              {title}
+            </h4>
+            <p className="text-xs sm:text-sm text-[#4B5563] dark:text-[#CBD5E1] mt-1 leading-relaxed">
               {message}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex-1 min-h-[44px] px-4 py-2 rounded-xl border border-[#E7EBF0] dark:border-slate-700 text-xs sm:text-sm font-semibold text-[#172033] dark:text-slate-200 hover:bg-[#F1F5F9] dark:hover:bg-slate-800 transition-colors"
-          >
+          <Button variant="outline" size="md" onClick={onCancel} className="flex-1">
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={destructive ? 'destructive' : 'primary'}
+            size="md"
             onClick={onConfirm}
-            className={`flex-1 min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white transition-colors ${
-              destructive
-                ? 'bg-[#DC5555] hover:bg-red-700'
-                : 'bg-[#172B4D] hover:bg-[#1F3864] dark:bg-[#3B82F6]'
-            }`}
+            className="flex-1"
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 };

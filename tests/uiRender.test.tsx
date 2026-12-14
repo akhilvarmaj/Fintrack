@@ -16,8 +16,12 @@ import { MoreHubView } from '../src/components/MoreHubView';
 import { PINLockScreen } from '../src/components/PINLockScreen';
 import { QuickAddModal } from '../src/components/QuickAddModal';
 import { SettingsModal } from '../src/components/SettingsModal';
+import { IssueCentreView } from '../src/components/IssueCentreView';
+import { ReportIssueModal } from '../src/components/ReportIssueModal';
+import { GeminiPreviewModal } from '../src/components/GeminiPreviewModal';
 import { DEFAULT_SETTINGS, FinFlowDataBundle } from '../src/utils/storage';
 import { Transaction, RecurringItem, LoanRecord, DebtRecord, BusinessInvestment, DividendRecord } from '../src/types/finance';
+import { DiagnosticIssue } from '../src/types/diagnostics';
 
 // Ensure browser-like globals for SSR component tests
 if (typeof (globalThis as any).localStorage === 'undefined') {
@@ -343,4 +347,62 @@ test('uiRender: all redesigned FinTrack views render cleanly and show negative b
     })
   );
   assert.match(settingsHtml, /Opening Cash Balance/);
+
+  const sampleIssue: DiagnosticIssue = {
+    id: 'ISS-202612-TEST',
+    fingerprint: 'reconciliation::financeEngine::sample',
+    title: 'Sample Cash Reconciliation Check',
+    description: 'Verifies Issue Centre and Gemini preview rendering.',
+    status: 'new',
+    severity: 'high',
+    category: 'reconciliation',
+    source: 'automatic',
+    detectedAt: '2026-12-12T10:00:00.000Z',
+    lastOccurredAt: '2026-12-12T10:00:00.000Z',
+    occurrenceCount: 1,
+    appVersion: '4.0.0',
+    deviceInfo: 'SSR Test',
+    relatedIssueIds: [],
+    relatedLogIds: [],
+    comments: [],
+    resolutionHistory: [],
+  };
+
+  const issueCentreHtml = renderToStaticMarkup(
+    React.createElement(IssueCentreView, {
+      issues: [sampleIssue],
+      logs: [],
+      onOpenReportModal: noop,
+      onRunDiagnosticsScan: () => ({ detectedCount: 0, groupedCount: 0 }),
+      onStatusChange: noop,
+      onEditIssue: noop,
+      onAddComment: noop,
+      onLinkIssue: noop,
+      onUnlinkIssue: noop,
+      onDeleteIssue: noop,
+      onClearLogsPreserveIssues: noop,
+      onRefreshDiagnostics: noop,
+    })
+  );
+  assert.match(issueCentreHtml, /Analyse Issues with Google Gemini/);
+  assert.match(issueCentreHtml, /Sample Cash Reconciliation Check/);
+
+  const reportModalHtml = renderToStaticMarkup(
+    React.createElement(ReportIssueModal, {
+      isOpen: true,
+      onClose: noop,
+      currentScreen: 'overview',
+    })
+  );
+  assert.match(reportModalHtml, /Submit Issue Report/);
+
+  const geminiModalHtml = renderToStaticMarkup(
+    React.createElement(GeminiPreviewModal, {
+      isOpen: true,
+      onClose: noop,
+      selectedIssues: [sampleIssue],
+      logs: [],
+    })
+  );
+  assert.match(geminiModalHtml, /Continue to Gemini/);
 });

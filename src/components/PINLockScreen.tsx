@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { ShieldCheck, Delete, KeyRound, AlertCircle, Eye, EyeOff, Lock } from 'lucide-react';
+import { Delete, KeyRound, AlertCircle, Eye, EyeOff, Lock } from 'lucide-react';
+import { FinTrackLogo } from './ui/FinTrackLogo';
+import { AnimatedGoldCard } from './ui/MotionPrimitives';
 
 interface PINLockScreenProps {
   storedPin: string;
@@ -85,30 +87,38 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
   }, [handleKeyPress, handleDelete, showMasterModal]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#F6F8FB] dark:bg-[#0B1120] text-[#172033] dark:text-slate-100 px-6 py-10 select-none overflow-hidden">
-      <div className="w-full max-w-sm flex flex-col items-center pt-8 text-center">
-        <div className="w-14 h-14 rounded-2xl bg-[#172B4D] dark:bg-blue-600 text-white flex items-center justify-center mb-5">
-          <ShieldCheck className="w-7 h-7" />
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#F4F6F9] dark:bg-[#0A111F] text-[#111827] dark:text-[#F8FAFC] select-none overflow-y-auto">
+      {/* Top Midnight Navy Banner */}
+      <div className="w-full pt-8 pb-6 px-6 flex flex-col items-center text-center bg-[#0B1F3B] border-b border-white/10">
+        <div className="flex items-center gap-2.5 mb-4">
+          <FinTrackLogo tone="light" className="w-9 h-9" />
+          <span className="font-display text-xl font-bold text-white">FinTrack</span>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#172033] dark:text-white">
-          FinTrack Locked
+
+        <div className="w-full max-w-[270px] hidden sm:block mb-4">
+          <AnimatedGoldCard compact subtitle="FinTrack" holderLabel="VAULT LOCKED" />
+        </div>
+
+        <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+          Unlock Your Ledger
         </h1>
-        <p className="text-sm text-[#667085] dark:text-slate-400 mt-1">
-          Enter your 4-digit PIN to continue
+        <p className="text-xs sm:text-sm text-[#C9A24E] font-medium mt-1">
+          Enter your 4-digit security PIN
         </p>
 
-        <div className="flex items-center gap-5 mt-8">
+        {/* Recessed PIN Slots */}
+        <div className="flex items-center gap-4 mt-5 px-5 py-2.5 rounded-2xl bg-[#071427] border border-white/15 shadow-[inset_2px_2px_5px_rgba(0,0,0,0.65)]">
           {[0, 1, 2, 3].map((index) => {
             const isFilled = pin.length > index;
             return (
               <div
                 key={index}
-                className={`w-3.5 h-3.5 rounded-full transition-all duration-150 ${
+                className={`w-4 h-4 rounded-md border transition-all duration-150 ${
                   isError
-                    ? 'bg-[#DC5555]'
+                    ? 'bg-[#FB7185] border-[#DC2626] scale-110'
                     : isFilled
-                    ? 'bg-[#172B4D] dark:bg-blue-400 scale-110'
-                    : 'bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700'
+                    ? 'bg-[#C9A24E] border-[#E2C37B] scale-110'
+                    : 'bg-[#111B2E] border-white/25'
                 }`}
               />
             );
@@ -116,21 +126,22 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
         </div>
 
         {isError && (
-          <p className="text-xs sm:text-sm font-medium text-[#DC5555] mt-4 flex items-center gap-1.5">
+          <p className="text-xs sm:text-sm font-bold text-[#FB7185] mt-3 flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4" />
-            <span>Incorrect PIN. Please try again.</span>
+            <span>Incorrect PIN. Try again.</span>
           </p>
         )}
       </div>
 
-      <div className="w-full max-w-xs pb-6">
-        <div className="grid grid-cols-3 gap-3">
+      {/* Tactile Mechanical Key Pad */}
+      <div className="w-full max-w-xs px-6 py-8">
+        <div className="grid grid-cols-3 gap-3.5">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
               key={digit}
               type="button"
               onClick={() => handleKeyPress(digit)}
-              className="ft-btn ft-card h-15 rounded-2xl flex items-center justify-center text-xl font-semibold font-mono-numbers hover:bg-[#F1F5F9] dark:hover:bg-slate-800"
+              className="ft-btn ft-card ft-brutal-press h-14 rounded-2xl flex items-center justify-center text-xl font-extrabold font-mono-numbers hover:bg-[#0B1F3B] hover:text-white dark:hover:bg-[#C9A24E] dark:hover:text-[#0B1F3B]"
             >
               {digit}
             </button>
@@ -143,17 +154,17 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
               setEnteredMasterPassword('');
               setShowMasterModal(true);
             }}
-            className="h-15 rounded-2xl flex flex-col items-center justify-center text-[11px] font-medium text-[#667085] dark:text-slate-400 hover:text-[#172033] dark:hover:text-slate-200 transition-colors"
+            className="ft-btn ft-well h-14 rounded-2xl flex flex-col items-center justify-center text-xs font-bold text-[#4B5563] dark:text-[#CBD5E1] hover:text-[#0B1F3B] dark:hover:text-[#D4AF5A]"
             title="Unlock with Master Password"
           >
-            <KeyRound className="w-4 h-4 mb-1" />
+            <KeyRound className="w-4 h-4 mb-0.5" />
             <span>Master Key</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleKeyPress('0')}
-            className="ft-btn ft-card h-15 rounded-2xl flex items-center justify-center text-xl font-semibold font-mono-numbers hover:bg-[#F1F5F9] dark:hover:bg-slate-800"
+            className="ft-btn ft-card ft-brutal-press h-14 rounded-2xl flex items-center justify-center text-xl font-extrabold font-mono-numbers hover:bg-[#0B1F3B] hover:text-white dark:hover:bg-[#C9A24E] dark:hover:text-[#0B1F3B]"
           >
             0
           </button>
@@ -161,7 +172,7 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
           <button
             type="button"
             onClick={handleDelete}
-            className="ft-btn ft-card h-15 rounded-2xl flex items-center justify-center text-[#667085] dark:text-slate-300 hover:bg-[#F1F5F9] dark:hover:bg-slate-800"
+            className="ft-btn ft-card ft-brutal-press h-14 rounded-2xl flex items-center justify-center text-[#4B5563] dark:text-[#CBD5E1] hover:bg-[#FEE2E2] hover:text-[#DC2626] dark:hover:bg-[#DC2626]/20 dark:hover:text-[#FB7185]"
             aria-label="Delete digit"
           >
             <Delete className="w-5 h-5" />
@@ -170,21 +181,21 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
       </div>
 
       {showMasterModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-5">
-          <div className="w-full max-w-sm ft-card rounded-2xl p-6 shadow-xl text-left">
-            <div className="w-10 h-10 rounded-xl bg-[#F1F5F9] dark:bg-slate-800 text-[#172B4D] dark:text-blue-400 flex items-center justify-center mb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1F3B]/65 backdrop-blur-xs p-5">
+          <div className="w-full max-w-sm bg-[#FFFFFF] dark:bg-[#111B2E] border border-[#0B1F3B]/15 dark:border-white/12 rounded-3xl p-6 shadow-[0_24px_48px_-12px_rgba(11,31,59,0.35)] text-left">
+            <div className="w-10 h-10 rounded-xl bg-[#C9A24E] text-[#0B1F3B] flex items-center justify-center mb-4">
               <Lock className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-semibold text-[#172033] dark:text-white mb-1">
+            <h3 className="text-base font-display font-bold text-[#111827] dark:text-[#F8FAFC] mb-1">
               Unlock with Master Password
             </h3>
-            <p className="text-xs text-[#667085] dark:text-slate-400 mb-4 leading-relaxed">
-              Enter your configured Master Recovery Password to unlock FinTrack.
+            <p className="text-xs text-[#4B5563] dark:text-[#CBD5E1] mb-4 leading-relaxed">
+              Enter your Master Recovery Password to unlock FinTrack.
             </p>
 
             <form onSubmit={handleMasterSubmit} className="space-y-4">
               {masterError && (
-                <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-500/10 text-[#DC5555] border border-red-200 dark:border-red-500/30 text-xs flex items-center gap-1.5">
+                <div className="p-2.5 rounded-xl bg-[#FEE2E2] dark:bg-[#DC2626]/15 text-[#DC2626] dark:text-[#FB7185] border border-[#DC2626] text-xs font-semibold flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{masterError}</span>
                 </div>
@@ -199,14 +210,14 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
                     setMasterError('');
                   }}
                   placeholder="Enter master password"
-                  className="w-full h-11 pl-3.5 pr-11 bg-[#F6F8FB] dark:bg-slate-800 border border-[#E7EBF0] dark:border-slate-700 rounded-xl text-sm text-[#172033] dark:text-white focus:outline-none focus:border-[#3B82F6]"
+                  className="ft-input w-full h-11 pl-3.5 pr-11 rounded-xl text-sm"
                   autoFocus
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPasswordText(!showPasswordText)}
-                  className="absolute right-3 text-[#667085] hover:text-[#172033] dark:hover:text-white"
+                  className="absolute right-3 text-[#4B5563] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
                   aria-label="Toggle password visibility"
                 >
                   {showPasswordText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -217,13 +228,13 @@ export const PINLockScreen: React.FC<PINLockScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowMasterModal(false)}
-                  className="flex-1 min-h-[44px] text-xs sm:text-sm font-semibold text-[#667085] dark:text-slate-300 rounded-xl border border-[#E7EBF0] dark:border-slate-700 hover:bg-[#F1F5F9] dark:hover:bg-slate-800"
+                  className="ft-btn ft-brutal-press flex-1 min-h-[42px] text-xs sm:text-sm font-bold text-[#111827] dark:text-[#F8FAFC] bg-[#EDF1F7] dark:bg-[#16233B] rounded-xl border border-[#0B1F3B]/14 dark:border-white/12"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="ft-btn ft-btn-primary flex-1 min-h-[44px] text-xs sm:text-sm font-semibold rounded-xl"
+                  className="ft-btn ft-btn-gold flex-1 min-h-[42px] text-xs sm:text-sm font-bold rounded-xl"
                 >
                   Unlock
                 </button>

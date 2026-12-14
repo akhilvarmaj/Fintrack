@@ -19,6 +19,18 @@ import {
   replaceAllVaultDocumentsInIDB,
 } from './vaultDb';
 
+import { DiagnosticIssue, DiagnosticLogEntry } from '../types/diagnostics';
+import {
+  DIAGNOSTIC_KEYS,
+  importIssuesFromJson,
+  loadDiagnosticLogs,
+  loadIssues,
+  logDiagnostic,
+  recordAutomaticIssue,
+  saveDiagnosticLogs,
+  saveIssues,
+} from './diagnosticsService';
+
 export const CURRENT_SCHEMA_VERSION = 4;
 export const APP_VERSION = '4.0.0';
 
@@ -36,6 +48,8 @@ const KEYS = {
   INITIALIZED: 'finflow_initialized_v3',
   PRE_MIGRATION_SNAPSHOT: 'finflow_pre_migration_snapshot_v4',
   IMPORT_ROLLBACK_SNAPSHOT: 'finflow_import_rollback_v4',
+  ISSUES: DIAGNOSTIC_KEYS.ISSUES,
+  DIAGNOSTIC_LOGS: DIAGNOSTIC_KEYS.LOGS,
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -62,6 +76,8 @@ export interface FinFlowDataBundle {
   vault: VaultDocument[];
   deficits: DeficitAuditEntry[];
   settings: AppSettings;
+  issues?: DiagnosticIssue[];
+  diagnosticLogs?: DiagnosticLogEntry[];
 }
 
 export interface BackupIntegrityMetadata {
@@ -75,6 +91,8 @@ export interface BackupIntegrityMetadata {
     notes: number;
     vault: number;
     deficits: number;
+    issues?: number;
+    diagnosticLogs?: number;
   };
   earnedIncomeTotal: number;
   operatingExpenseTotal: number;
@@ -91,7 +109,85 @@ export interface FinFlowBackupPayload extends FinFlowDataBundle {
   appName: string;
   exportedAt: string;
   timezone: string;
+  openingBalances?: Record<string, number>;
   integrity: BackupIntegrityMetadata;
+}
+
+function sanitizeDataForLocalStorageSnapshot(data: FinFlowDataBundle): FinFlowDataBundle {
+  const vaultSize = JSON.stringify(data.vault || []).length;
+  if (vaultSize <= 1_500_000) return data;
+  return {
+    ...data,
+    vault: data.vault.map((doc) => ({
+      ...doc,
+      fileData: doc.fileData && doc.fileData.length > 50_000 ? '' : doc.fileData,
+    })),
+  };
+}
+
+function normalizeDebtRecord(d: any): DebtRecord {
+  const rawBorrowed =
+    typeof d.borrowedAmount === 'number' && Number.isFinite(d.borrowedAmount)
+      ? Math.max(0, d.borrowedAmount)
+      : typeof d.principalAmount === 'number' && Number.isFinite(d.principalAmount)
+      ? Math.max(0, d.principalAmount)
+      : 0;
+  const rawRemaining = Number.isFinite(d.remainingPrincipal)
+    ? Math.max(0, d.remainingPrincipal)
+    : Number.isFinite(d.remainingBalance)
+    ? Math.max(0, d.remainingBalance)
+    : rawBorrowed;
+  const normalizedStatus: DebtRecord['status'] =
+    d.status === 'settled' || d.status === 'cleared'
+      ? 'cleared'
+      : d.status === 'paused'
+      ? 'paused'
+      : rawRemaining === 0
+      ? 'cleared'
+      : 'active';
+  const rawHistory = Array.isArray(d.repaymentHistory)
+    ? d.repaymentHistory.map((rep: any, idx: number) => {
+        const repType: 'interest' | 'principal' | 'combined' =
+          rep?.type === 'interest' || rep?.type === 'principal' || rep?.type === 'combined'
+            ? rep.type
+            : 'principal';
+        const amt = Number.isFinite(Number(rep?.amount)) ? Number(rep.amount) : 0;
+        return {
+          ...rep,
+          id: rep?.id || `drep-legacy-${idx}`,
+          date: normalizeToISTDateOnly(String(rep?.date || getTodayIST())) || getTodayIST(),
+          amount: amt,
+          type: repType,
+          principalComponent:
+            rep?.principalComponent !== undefined
+              ? Number(rep.principalComponent)
+              : repType === 'interest'
+              ? 0
+              : amt,
+          interestComponent:
+            rep?.interestComponent !== undefined
+              ? Number(rep.interestComponent)
+              : repType === 'interest'
+              ? amt
+              : 0,
+        };
+      })
+    : [];
+
+  return {
+    ...d,
+    borrowedAmount: rawBorrowed,
+    remainingPrincipal: rawRemaining,
+    interestRatePercent: Number.isFinite(d.interestRatePercent)
+      ? Math.max(0, d.interestRatePercent)
+      : 0,
+    borrowedDate:
+      normalizeToISTDateOnly(String(d.borrowedDate || d.borrowDate || getTodayIST())) ||
+      getTodayIST(),
+    dueDate: d.dueDate ? normalizeToISTDateOnly(String(d.dueDate)) || undefined : undefined,
+    status: normalizedStatus,
+    repaymentHistory: rawHistory,
+  };
 }
 
 export function loadFromStorage<T>(key: string, defaultValue: T): T {
@@ -99,8 +195,20 @@ export function loadFromStorage<T>(key: string, defaultValue: T): T {
     const raw = localStorage.getItem(key);
     if (!raw) return defaultValue;
     return JSON.parse(raw);
-  } catch (err) {
+  } catch (err: any) {
     console.error(`Failed to load ${key} from storage:`, err);
+    if (key !== DIAGNOSTIC_KEYS.ISSUES && key !== DIAGNOSTIC_KEYS.LOGS) {
+      recordAutomaticIssue({
+        title: `Failed to parse local storage key (${key})`,
+        description: err?.message || `Corrupted JSON in localStorage key ${key}`,
+        category: 'storage',
+        severity: 'high',
+        module: 'storage',
+        operation: 'loadFromStorage',
+        stackTrace: err?.stack,
+        technicalDetails: `key=${key}`,
+      });
+    }
     return defaultValue;
   }
 }
@@ -109,8 +217,17 @@ export function saveToStorage<T>(key: string, value: T): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error(`Failed to save ${key} to storage:`, err);
+    if (key !== DIAGNOSTIC_KEYS.ISSUES && key !== DIAGNOSTIC_KEYS.LOGS) {
+      logDiagnostic('ERROR', {
+        module: 'storage',
+        operation: 'saveToStorage',
+        errorCategory: 'storage',
+        message: `Failed writing key "${key}": ${err?.message || 'Quota or write failure'}`,
+        stackTrace: err?.stack,
+      });
+    }
     return false;
   }
 }
@@ -131,6 +248,8 @@ export function loadAllDataFromLocalStorage(): FinFlowDataBundle {
     vault: loadFromStorage<VaultDocument[]>(KEYS.VAULT, []),
     deficits: loadFromStorage<DeficitAuditEntry[]>(KEYS.DEFICITS, []),
     settings,
+    issues: loadIssues(),
+    diagnosticLogs: loadDiagnosticLogs(),
   };
 }
 
@@ -260,14 +379,14 @@ export function initializeFinFlowStorage(): MigrationReport {
     };
   }
 
-  // Create recoverable snapshot before migrating (preserving original rawSettings)
+  // Create recoverable snapshot before migrating (preserving original rawSettings, stripping oversized binaries)
   const snapshotCreated = saveToStorage(KEYS.PRE_MIGRATION_SNAPSHOT, {
     capturedAt: new Date().toISOString(),
     schemaVersion: currentSchema,
-    data: {
+    data: sanitizeDataForLocalStorageSnapshot({
       ...before,
       settings: rawSettings as AppSettings,
-    },
+    }),
   });
 
   const warnings: string[] = [];
@@ -294,6 +413,8 @@ export function initializeFinFlowStorage(): MigrationReport {
     status: r.status || 'active',
   }));
 
+  const migratedDebts: DebtRecord[] = before.debts.map((d) => normalizeDebtRecord(d));
+
   const migratedSettings: AppSettings = {
     ...DEFAULT_SETTINGS,
     ...before.settings,
@@ -305,11 +426,15 @@ export function initializeFinFlowStorage(): MigrationReport {
   // Reconcile financial totals before committing
   const beforeBalance = calculateCashBalances(
     before.transactions,
-    before.settings.openingBalance || 0
+    before.settings.openingBalance || 0,
+    undefined,
+    before.settings.openingBalances
   );
   const afterBalance = calculateCashBalances(
     before.transactions,
-    migratedSettings.openingBalance || 0
+    migratedSettings.openingBalance || 0,
+    undefined,
+    migratedSettings.openingBalances
   );
 
   const reconciliationPassed =
@@ -332,6 +457,7 @@ export function initializeFinFlowStorage(): MigrationReport {
   }
 
   saveToStorage(KEYS.LOANS, migratedLoans);
+  saveToStorage(KEYS.DEBTS, migratedDebts);
   saveToStorage(KEYS.NOTES, migratedNotes);
   saveToStorage(KEYS.RECURRING, migratedRecurring);
   saveToStorage(KEYS.SETTINGS, migratedSettings);
@@ -347,6 +473,7 @@ export function initializeFinFlowStorage(): MigrationReport {
     afterCounts: {
       ...beforeCounts,
       loans: migratedLoans.length,
+      debts: migratedDebts.length,
       notes: migratedNotes.length,
       recurring: migratedRecurring.length,
     },
@@ -369,6 +496,8 @@ export function rollbackLastMigration(): { success: boolean; error?: string } {
   saveToStorage(KEYS.VAULT, d.vault || []);
   saveToStorage(KEYS.DEFICITS, d.deficits || []);
   saveToStorage(KEYS.SETTINGS, d.settings || DEFAULT_SETTINGS);
+  if (Array.isArray(d.issues)) saveIssues(d.issues);
+  if (Array.isArray(d.diagnosticLogs)) saveDiagnosticLogs(d.diagnosticLogs);
   return { success: true };
 }
 
@@ -385,7 +514,12 @@ export function wipeAllDataPermanently(): void {
 }
 
 export function computeBackupIntegrity(data: FinFlowDataBundle): BackupIntegrityMetadata {
-  const cash = calculateCashBalances(data.transactions, data.settings.openingBalance || 0);
+  const cash = calculateCashBalances(
+    data.transactions,
+    data.settings.openingBalance || 0,
+    undefined,
+    data.settings.openingBalances
+  );
   const totalLoanRemaining = data.loans.reduce(
     (sum, l) => sum + (Number.isFinite(l.remainingPrincipal) ? l.remainingPrincipal : 0),
     0
@@ -410,12 +544,14 @@ export function computeBackupIntegrity(data: FinFlowDataBundle): BackupIntegrity
       notes: data.notes.length,
       vault: data.vault.length,
       deficits: data.deficits.length,
+      issues: (data.issues || []).length,
+      diagnosticLogs: (data.diagnosticLogs || []).length,
     },
     earnedIncomeTotal: cash.earnedIncome,
     operatingExpenseTotal: cash.operatingExpenses,
     availableCash: cash.availableCash,
-    totalLoanRemaining,
-    totalDebtRemaining,
+    totalLoanRemaining: totalLoanRemaining,
+    totalDebtRemaining: totalDebtRemaining,
     vaultBytesTotal,
   };
 }
@@ -430,6 +566,7 @@ export async function buildCompleteBackupPayloadAsync(): Promise<FinFlowBackupPa
     appName: 'FinTrack PWA',
     exportedAt: new Date().toISOString(),
     timezone: 'Asia/Kolkata',
+    ...(data.settings.openingBalances ? { openingBalances: data.settings.openingBalances } : {}),
     ...data,
     integrity,
   };
@@ -692,20 +829,13 @@ export function validateBackupContent(
     (d) => {
       if (!d.id || typeof d.id !== 'string') return 'Missing id';
       if (!d.lenderName || typeof d.lenderName !== 'string') return 'Missing lenderName';
-      if (typeof d.borrowedAmount !== 'number' || !Number.isFinite(d.borrowedAmount) || d.borrowedAmount < 0)
-        return `Invalid borrowedAmount "${d.borrowedAmount}"`;
+      const rawBorrowed =
+        typeof d.borrowedAmount === 'number' ? d.borrowedAmount : d.principalAmount;
+      if (typeof rawBorrowed !== 'number' || !Number.isFinite(rawBorrowed) || rawBorrowed < 0)
+        return `Invalid borrowedAmount "${rawBorrowed}"`;
       return null;
     },
-    (d) => ({
-      ...d,
-      remainingPrincipal: Number.isFinite(d.remainingPrincipal)
-        ? Math.max(0, d.remainingPrincipal)
-        : d.borrowedAmount,
-      interestRatePercent: Number.isFinite(d.interestRatePercent) ? Math.max(0, d.interestRatePercent) : 0,
-      borrowedDate: normalizeToISTDateOnly(String(d.borrowedDate || getTodayIST())) || getTodayIST(),
-      status: d.status || 'active',
-      repaymentHistory: Array.isArray(d.repaymentHistory) ? d.repaymentHistory : [],
-    }),
+    (d) => normalizeDebtRecord(d),
     errors,
     warnings,
     duplicateIdsInBackup
@@ -789,7 +919,7 @@ export function validateBackupContent(
         title: String(v.title || v.fileName),
         category: v.category || 'other',
         tags: Array.isArray(v.tags) ? v.tags : [],
-        fileType: v.fileType || 'application/octet-stream',
+        fileType: v.fileType || v.mimeType || 'application/octet-stream',
         fileSize: Number.isFinite(v.fileSize) ? v.fileSize : 0,
         fileData: typeof v.fileData === 'string' ? v.fileData : '',
         createdAt: v.createdAt || new Date().toISOString(),
@@ -835,14 +965,61 @@ export function validateBackupContent(
   const existingVaultIds = new Set(existingData.vault.map((x) => x.id));
   vaultRes.valid.forEach((x) => existingVaultIds.has(x.id) && duplicateIdsWithExisting.push(`vault:${x.id}`));
 
+  let parsedOpeningBalances: Record<string, number> | undefined;
+  const rawOpeningSource = parsed.openingBalances || parsed.settings?.openingBalances;
+  if (rawOpeningSource && typeof rawOpeningSource === 'object' && !Array.isArray(rawOpeningSource)) {
+    const cleanMap: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawOpeningSource)) {
+      if (/^\d{4}-\d{2}$/.test(k) && typeof v === 'number' && Number.isFinite(v)) {
+        cleanMap[k] = v;
+      }
+    }
+    if (Object.keys(cleanMap).length > 0) {
+      parsedOpeningBalances = cleanMap;
+    }
+  }
+
   const sanitizedSettings: AppSettings =
     parsed.settings && typeof parsed.settings === 'object'
       ? {
           ...DEFAULT_SETTINGS,
           ...parsed.settings,
+          ...(parsedOpeningBalances ? { openingBalances: parsedOpeningBalances } : {}),
           dataSchemaVersion: CURRENT_SCHEMA_VERSION,
         }
-      : existingData.settings;
+      : {
+          ...existingData.settings,
+          ...(parsedOpeningBalances ? { openingBalances: parsedOpeningBalances } : {}),
+        };
+
+  const issueRes = collectValidRecords<DiagnosticIssue>(
+    parsed.issues,
+    'issues',
+    (iss) => (!iss.id || typeof iss.id !== 'string' || !iss.title ? 'Missing id or title' : null),
+    (iss) => ({
+      ...iss,
+      comments: Array.isArray(iss.comments) ? iss.comments : [],
+      resolutionHistory: Array.isArray(iss.resolutionHistory) ? iss.resolutionHistory : [],
+      relatedIssueIds: Array.isArray(iss.relatedIssueIds) ? iss.relatedIssueIds : [],
+      relatedLogIds: Array.isArray(iss.relatedLogIds) ? iss.relatedLogIds : [],
+      occurrenceCount: Number.isFinite(Number(iss.occurrenceCount))
+        ? Math.max(1, Number(iss.occurrenceCount))
+        : 1,
+    }),
+    errors,
+    warnings,
+    duplicateIdsInBackup
+  );
+
+  const diagLogRes = collectValidRecords<DiagnosticLogEntry>(
+    parsed.diagnosticLogs,
+    'diagnosticLogs',
+    (l) => (!l.id || typeof l.id !== 'string' || !l.message ? 'Missing id or message' : null),
+    (l) => ({ ...l }),
+    errors,
+    warnings,
+    duplicateIdsInBackup
+  );
 
   const sanitizedData: FinFlowDataBundle = {
     transactions: txRes.valid,
@@ -855,6 +1032,8 @@ export function validateBackupContent(
     vault: vaultRes.valid,
     deficits: deficitRes.valid,
     settings: sanitizedSettings,
+    ...(parsed.issues !== undefined ? { issues: issueRes.valid } : {}),
+    ...(parsed.diagnosticLogs !== undefined ? { diagnosticLogs: diagLogRes.valid } : {}),
   };
 
   const integrityPreview = computeBackupIntegrity(sanitizedData);
@@ -929,10 +1108,10 @@ export async function applyBackupImportAsync(
     };
   }
 
-  // Save recoverable rollback snapshot BEFORE modifying anything
+  // Save recoverable rollback snapshot BEFORE modifying anything (stripping huge binaries so localStorage never overflows)
   saveToStorage(KEYS.IMPORT_ROLLBACK_SNAPSHOT, {
     capturedAt: new Date().toISOString(),
-    data: existingData,
+    data: sanitizeDataForLocalStorageSnapshot(existingData),
   });
 
   const incoming = report.sanitizedData;
@@ -1000,6 +1179,13 @@ export async function applyBackupImportAsync(
           existingData.settings.openingBalance !== undefined
             ? existingData.settings.openingBalance
             : incoming.settings.openingBalance,
+        openingBalances:
+          existingData.settings.openingBalances || incoming.settings.openingBalances
+            ? {
+                ...(incoming.settings.openingBalances || {}),
+                ...(existingData.settings.openingBalances || {}),
+              }
+            : undefined,
         dataSchemaVersion: CURRENT_SCHEMA_VERSION,
       },
     };
@@ -1034,6 +1220,21 @@ export async function applyBackupImportAsync(
       }
     }
 
+    if (mode === 'replace') {
+      if (Array.isArray(incoming.issues)) saveIssues(incoming.issues);
+      if (Array.isArray(incoming.diagnosticLogs)) saveDiagnosticLogs(incoming.diagnosticLogs);
+    } else if (
+      (incoming.issues && incoming.issues.length > 0) ||
+      (incoming.diagnosticLogs && incoming.diagnosticLogs.length > 0)
+    ) {
+      importIssuesFromJson(
+        JSON.stringify({
+          issues: incoming.issues || [],
+          logs: incoming.diagnosticLogs || [],
+        })
+      );
+    }
+
     localStorage.setItem(KEYS.INITIALIZED, 'true');
 
     return {
@@ -1046,6 +1247,15 @@ export async function applyBackupImportAsync(
       },
     };
   } catch (err: any) {
+    recordAutomaticIssue({
+      title: 'Backup import failed and rolled back',
+      description: err?.message || 'Backup import encountered a storage failure.',
+      category: 'backup_import',
+      severity: 'high',
+      module: 'storage',
+      operation: 'applyBackupImportAsync',
+      stackTrace: err?.stack,
+    });
     await restoreImportRollbackAsync();
     return {
       success: false,
@@ -1093,7 +1303,7 @@ export function importFullBackup(jsonContent: string): { success: boolean; error
   }
   saveToStorage(KEYS.IMPORT_ROLLBACK_SNAPSHOT, {
     capturedAt: new Date().toISOString(),
-    data: existing,
+    data: sanitizeDataForLocalStorageSnapshot(existing),
   });
   const d = report.sanitizedData;
   saveToStorage(KEYS.TRANSACTIONS, d.transactions);
@@ -1103,7 +1313,9 @@ export function importFullBackup(jsonContent: string): { success: boolean; error
   saveToStorage(KEYS.BUSINESSES, d.businesses);
   saveToStorage(KEYS.DIVIDENDS, d.dividends);
   saveToStorage(KEYS.NOTES, d.notes);
-  saveToStorage(KEYS.VAULT, d.vault);
+  if (JSON.stringify(d.vault).length < 2_000_000) {
+    saveToStorage(KEYS.VAULT, d.vault);
+  }
   saveToStorage(KEYS.DEFICITS, d.deficits);
   saveToStorage(KEYS.SETTINGS, d.settings);
   localStorage.setItem(KEYS.INITIALIZED, 'true');
